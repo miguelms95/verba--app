@@ -24,9 +24,12 @@ fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # A stable signature keeps the Microphone/Accessibility grants across rebuilds.
+# Developer ID is preferred (needed to notarize), then Apple Development.
+find_identity() { security find-identity -v -p codesigning | awk -v kind="$1" '$0 ~ kind {print $2}'; }
 signed=
-for identity in ${VERBA_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2}')}; do
-  if codesign --force --sign "$identity" "$APP" 2>/dev/null; then signed=1; break; fi
+for identity in ${VERBA_SIGN_IDENTITY:-$(find_identity "Developer ID Application") $(find_identity "Apple Development")}; do
+  if codesign --force --sign "$identity" --options runtime --entitlements Resources/Verba.entitlements \
+      "${VERBA_TIMESTAMP:---timestamp=none}" "$APP" 2>/dev/null; then signed=1; break; fi
 done
 if [ -z "$signed" ]; then
   echo "No usable signing identity: signing ad hoc (permissions must be granted again after each build)."

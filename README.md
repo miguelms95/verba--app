@@ -39,8 +39,7 @@
 Requires macOS 14 or later on Apple Silicon.
 
 1. Download the `.dmg` from [Releases](https://github.com/miguelms95/verba--app/releases/latest) and drag **Verba** to Applications.
-2. Verba is not notarized by Apple, so macOS blocks the first launch. Try to open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-3. Allow **Microphone** and **Accessibility** (used for the shortcuts and pasting).
+2. Open it and allow **Microphone** and **Accessibility** (used for the shortcuts and pasting).
 
 ## Build from source
 
@@ -48,7 +47,7 @@ Needs Xcode and Rust. The first build downloads TinyASR at a pinned revision.
 
 ```sh
 scripts/build.sh      # build/Verba.app
-scripts/make-dmg.sh   # build/Verba-<version>.dmg
+scripts/make-dmg.sh   # build/Verba-<version>.dmg, notarized if you have a Developer ID
 ```
 
 Transcribe a 16 kHz mono file without the UI:
