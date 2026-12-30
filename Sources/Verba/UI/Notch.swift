@@ -8,6 +8,8 @@ struct NotchMetrics: Equatable {
     var wing: CGFloat = 92
 
     var width: CGFloat { notchWidth + wing * 2 }
+    /// The box under the notch that holds the live text.
+    let textHeight: CGFloat = 50
 
     init(screen: NSScreen) {
         if screen.safeAreaInsets.top > 0,
@@ -26,6 +28,8 @@ struct NotchMetrics: Equatable {
 final class NotchState {
     var metrics = NotchMetrics(screen: NSScreen.screens[0])
     var visible = false
+    /// Decided when a recording starts, so the panel doesn't jump while words arrive.
+    var showsText = false
 }
 
 private final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
@@ -82,9 +86,12 @@ final class NotchController {
     }
 
     private func present() {
-        if !state.visible, let screen = NSScreen.main ?? NSScreen.screens.first {
+        let showsText = model.showsLiveText && model.phase != .idle && model.message == nil
+        if showsText != state.showsText || !state.visible, let screen = NSScreen.main ?? NSScreen.screens.first {
             state.metrics = NotchMetrics(screen: screen)
-            let size = NSSize(width: state.metrics.width, height: state.metrics.height)
+            state.showsText = showsText
+            let size = NSSize(width: state.metrics.width,
+                              height: state.metrics.height + (showsText ? state.metrics.textHeight : 0))
             panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                                   width: size.width, height: size.height), display: true)
         }
@@ -101,6 +108,37 @@ struct NotchView: View {
 
     var body: some View {
         let metrics = state.metrics
+        VStack(spacing: 0) {
+            bar(metrics)
+            if state.showsText { liveText(metrics) }
+        }
+        .foregroundStyle(.white)
+        .frame(width: state.visible ? metrics.width : metrics.notchWidth)
+        .background(.black)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.showsText ? 18 : 12,
+                                          bottomTrailingRadius: state.showsText ? 18 : 12))
+        .opacity(state.visible ? 1 : 0)
+        .frame(width: metrics.width, height: metrics.height + (state.showsText ? metrics.textHeight : 0),
+               alignment: .top)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.visible)
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// Always the last two lines: older words scroll out of the top.
+    private func liveText(_ metrics: NotchMetrics) -> some View {
+        Text(model.liveText.isEmpty ? "Listening…" : model.liveText)
+            .font(.system(size: 12))
+            .foregroundStyle(model.liveText.isEmpty ? .secondary : .primary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: metrics.width - 28, alignment: .leading)
+            .frame(height: 30, alignment: model.liveText.count > 50 ? .bottomLeading : .topLeading)
+            .clipped()
+            .padding(.top, 6)
+            .frame(height: metrics.textHeight, alignment: .top)
+    }
+
+    private func bar(_ metrics: NotchMetrics) -> some View {
         HStack(spacing: 0) {
             if let message = model.message {
                 // Text goes in the wings: the middle is hidden behind the camera.
@@ -120,14 +158,7 @@ struct NotchView: View {
                 trailing.frame(width: metrics.wing)
             }
         }
-        .foregroundStyle(.white)
-        .frame(width: state.visible ? metrics.width : metrics.notchWidth, height: metrics.height)
-        .background(.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
-        .opacity(state.visible ? 1 : 0)
-        .frame(width: metrics.width, height: metrics.height, alignment: .top)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: state.visible)
-        .environment(\.colorScheme, .dark)
+        .frame(height: metrics.height)
     }
 
     @ViewBuilder private var leading: some View {

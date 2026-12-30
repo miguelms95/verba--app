@@ -11,6 +11,8 @@ struct Shortcut: Codable, Equatable {
     static let dictationDefault = Shortcut(modifiers: Modifier.rightCommand.rawValue)
     static let longRecordingDefault = Shortcut(modifiers: Modifier.rightCommand.rawValue, key: 125, keyLabel: "↓")
 
+    static let pasteLastDefault = Shortcut(modifiers: Modifier.rightCommand.rawValue, key: 126, keyLabel: "↑")
+
     /// The NX_DEVICE…KEYMASK bits, in the order macOS lists modifiers.
     enum Modifier: UInt64, CaseIterable {
         case function = 0x80_0000

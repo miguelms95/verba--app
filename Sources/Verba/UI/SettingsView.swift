@@ -29,12 +29,27 @@ struct SettingsView: View {
                 Picker("Language", selection: $model.language) {
                     ForEach(LanguageChoice.allCases) { Text($0.label).tag($0) }
                 }
+                Picker("Theme", selection: $model.theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Live text under the notch", isOn: $model.showsLiveText)
                 Toggle("Open Verba at login", isOn: $model.launchAtLogin)
             }
             SwiftUI.Section("Shortcuts") {
                 ShortcutField(model: model, title: "Dictate at the cursor (hold)", action: .dictation)
-                ShortcutField(model: model, title: "Start or stop a long recording", action: .longRecording)
+                ShortcutField(model: model, title: "Start or stop a meeting", action: .longRecording)
+                ShortcutField(model: model, title: "Paste the last dictation again", action: .pasteLast)
+                LabeledContent("Cancel a recording", value: model.cancelShortcutLabel)
                 Button("Restore defaults", action: model.resetShortcuts)
+            }
+            SwiftUI.Section("Dictionary") {
+                TextEditor(text: $model.vocabulary)
+                    .scaledFont(13)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 90)
+                Text("Names, brands and jargon, one per line (up to 32). They nudge the recognition; they aren't guaranteed.")
+                    .foregroundStyle(.secondary)
             }
             SwiftUI.Section("Storage") {
                 LabeledContent {
@@ -50,6 +65,23 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(model.isBusy)
+            }
+            SwiftUI.Section("Updates") {
+                Toggle(isOn: $model.checksForUpdates) {
+                    Text("Check for new versions")
+                    Text("Asks GitHub once a day. Nothing about you or your recordings is sent.")
+                }
+                LabeledContent {
+                    if let update = model.availableUpdate {
+                        Link("Download \(update.version)", destination: update.page)
+                            .modifier(PointingHandCursor())
+                    } else {
+                        Button("Check Now", action: model.checkForUpdates)
+                    }
+                } label: {
+                    Text("Version \(Updates.currentVersion)")
+                    if !model.updateStatus.isEmpty { Text(model.updateStatus) }
+                }
             }
             SwiftUI.Section("Permissions") {
                 permission("Microphone", detail: "To hear you", granted: model.microphoneGranted) {

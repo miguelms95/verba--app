@@ -6,14 +6,14 @@ enum Section: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String { self == .recordings ? "waveform" : "gearshape" }
     /// Pressed with ⌘.
-    var key: Character { self == .recordings ? "1" : "2" }
+    var key: Character { self == .recordings ? "1" : "," }
 }
 
 struct MainView: View {
     let model: AppModel
     @AppStorage(Zoom.key) private var zoom = 1.0
-    @State private var section = Section.recordings
     @State private var showsHints = false
+    @State private var dropTargeted = false
     @State private var flagsMonitor: Any?
 
     var body: some View {
@@ -21,7 +21,7 @@ struct MainView: View {
             sidebar
             Divider()
             Group {
-                switch section {
+                switch model.section {
                 case .recordings: RecordingsView(model: model)
                 case .settings: SettingsView(model: model)
                 }
@@ -35,6 +35,14 @@ struct MainView: View {
         .environment(\.zoom, zoom)
         .frame(minWidth: 760, minHeight: 460)
         .background(TranslucentBackground())
+        .overlay {
+            if dropTargeted { DropHighlight().transition(.opacity.combined(with: .scale(scale: 1.03))) }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: dropTargeted)
+        .overlay(FileDrop(isTargeted: $dropTargeted) { urls in
+            model.section = .recordings
+            model.importAudio(urls)
+        })
         .ignoresSafeArea()
         .onAppear(perform: watchLeftCommand)
         .onDisappear {
@@ -76,29 +84,19 @@ struct MainView: View {
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 12)
-            ForEach(Section.allCases) { item in
-                Button { section = item } label: {
-                    HStack {
-                        Label(item.rawValue, systemImage: item.icon)
-                        Spacer()
-                        if showsHints {
-                            Text("⌘\(String(item.key))")
-                                .scaledFont(11, weight: .medium)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(section == item ? Color.primary.opacity(0.08) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(KeyEquivalent(item.key), modifiers: .command)
-            }
+            row(.recordings)
             Spacer()
+            if let update = model.availableUpdate {
+                Link(destination: update.page) {
+                    Label("Version \(update.version) available", systemImage: "arrow.down.circle.fill")
+                        .scaledFont(11)
+                }
+                .modifier(PointingHandCursor())
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+            }
             if !model.microphoneGranted || !model.accessibilityGranted {
-                Button { section = .settings } label: {
+                Button { model.section = .settings } label: {
                     Label("Permissions needed", systemImage: "exclamationmark.triangle.fill")
                         .scaledFont(11)
                         .foregroundStyle(.orange)
@@ -106,11 +104,33 @@ struct MainView: View {
                 .buttonStyle(.plain)
                 .modifier(PointingHandCursor())
                 .padding(.horizontal, 8)
+                .padding(.bottom, 4)
             }
+            row(.settings)
         }
         .padding(.horizontal, 10)
         .padding(.top, 44)
         .padding(.bottom, 12)
         .frame(width: 180 * zoom)
+    }
+    private func row(_ item: Section) -> some View {
+        Button { model.section = item } label: {
+            HStack {
+                Label(item.rawValue, systemImage: item.icon)
+                Spacer()
+                if showsHints {
+                    Text("⌘\(String(item.key))")
+                        .scaledFont(11, weight: .medium)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(model.section == item ? Color.primary.opacity(0.08) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(KeyEquivalent(item.key), modifiers: .command)
     }
 }

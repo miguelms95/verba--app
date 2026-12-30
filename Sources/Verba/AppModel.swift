@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import ApplicationServices
 import AVFoundation
 import Observation
@@ -14,12 +15,33 @@ final class AppModel {
         case locked(Recording.ID)
     }
 
-    enum ShortcutAction: String {
-        case dictation, longRecording
+    enum ShortcutAction: String, CaseIterable {
+        case dictation, longRecording, pasteLast
     }
 
     let store: RecordingStore
-    private(set) var phase = Phase.idle
+    /// The words so far, while recording.
+    private(set) var liveText = ""
+    var theme: Theme {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: "theme")
+            theme.apply()
+        }
+    }
+    var showsLiveText: Bool {
+        didSet { UserDefaults.standard.set(showsLiveText, forKey: "liveText") }
+    }
+    private(set) var phase = Phase.idle {
+        didSet {
+            if phase == .idle {
+                live.stop()
+                liveText = ""
+            }
+            if case .locked = phase { hotkeys.isLongRecording = true } else { hotkeys.isLongRecording = false }
+        }
+    }
+    /// Kept in memory only, to paste it again.
+    private(set) var lastDictation: String?
     private(set) var startedAt = Date()
     private(set) var processing = 0
     private(set) var transcribing: Set<Recording.ID> = []
@@ -31,6 +53,14 @@ final class AppModel {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
     }
 
+    /// Names and terms to favour, one per line.
+    var vocabulary: String {
+        didSet { UserDefaults.standard.set(vocabulary, forKey: "vocabulary") }
+    }
+
+    /// The page shown in the main window.
+    var section = Section.recordings
+    private(set) var pasteLastShortcut = AppModel.saved(.pasteLast)
     private(set) var dictationShortcut = AppModel.saved(.dictation)
     private(set) var longRecordingShortcut = AppModel.saved(.longRecording)
     /// The shortcut being typed in Settings; global shortcuts pause meanwhile.
@@ -39,11 +69,24 @@ final class AppModel {
     }
 
     private let recorder = AudioRecorder()
-    private let transcriber = Transcriber()
+    private let transcriber: Transcriber
+    private let live: LiveTranscriber
     private let hotkeys = HotkeyMonitor()
     private var notch: NotchController?
     private var pendingFile: URL?
     private var pendingName = ""
+    private var pendingCallFile: URL?
+    /// SystemAudioTap, which needs macOS 14.2.
+    private var callTap: AnyObject?
+    private(set) var availableUpdate: Updates.Release?
+    private(set) var updateStatus = ""
+
+    var checksForUpdates: Bool {
+        didSet {
+            UserDefaults.standard.set(checksForUpdates, forKey: "checksForUpdates")
+            if checksForUpdates { checkForUpdates() } else { availableUpdate = nil; updateStatus = "" }
+        }
+    }
     private var messageTask: Task<Void, Never>?
 
     var level: Float { recorder.level }
@@ -53,14 +96,25 @@ final class AppModel {
         store = RecordingStore(directory: custom.map { URL(fileURLWithPath: $0) } ?? RecordingStore.defaultDirectory)
         store.importLegacy(from: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Verba"))
+        let transcriber = Transcriber()
+        self.transcriber = transcriber
+        live = LiveTranscriber(transcriber: transcriber)
+        theme = UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .system
+        showsLiveText = UserDefaults.standard.object(forKey: "liveText") as? Bool ?? true
+        checksForUpdates = UserDefaults.standard.object(forKey: "checksForUpdates") as? Bool ?? true
+        vocabulary = UserDefaults.standard.string(forKey: "vocabulary") ?? ""
         language = LanguageChoice(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .auto
     }
 
     func start() {
+        theme.apply()
         notch = NotchController(model: self)
         transcriber.warmUp()
         hotkeys.dictation = dictationShortcut
         hotkeys.longRecording = longRecordingShortcut
+        hotkeys.pasteLast = pasteLastShortcut
+        hotkeys.onPasteLast = { [weak self] in MainActor.assumeIsolated { self?.pasteLastDictation() } }
+        hotkeys.onCancelKey = { [weak self] in MainActor.assumeIsolated { self?.cancelRecording() } }
         hotkeys.onHoldStart = { [weak self] in MainActor.assumeIsolated { self?.beginDictation() } }
         hotkeys.onHoldEnd = { [weak self] in MainActor.assumeIsolated { self?.endDictation() } }
         hotkeys.onHoldCancel = { [weak self] in MainActor.assumeIsolated { self?.cancelDictation() } }
@@ -71,6 +125,12 @@ final class AppModel {
             MainActor.assumeIsolated {
                 guard let self, !self.isBusy else { return }
                 self.store.reload()
+            }
+        }
+        if checksForUpdates { checkForUpdates() }
+        Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if self?.checksForUpdates == true { self?.checkForUpdates() }
             }
         }
         requestMicrophone()
@@ -85,35 +145,54 @@ final class AppModel {
     // MARK: Shortcuts
 
     func shortcut(_ action: ShortcutAction) -> Shortcut {
-        action == .dictation ? dictationShortcut : longRecordingShortcut
+        switch action {
+        case .dictation: dictationShortcut
+        case .longRecording: longRecordingShortcut
+        case .pasteLast: pasteLastShortcut
+        }
+    }
+
+    var cancelShortcutLabel: String {
+        _ = (dictationShortcut, longRecordingShortcut)
+        let modifiers = Shortcut(modifiers: hotkeys.cancelModifiers).label
+        return "\(modifiers) + Esc"
     }
 
     /// Returns why the shortcut was rejected, or nil once saved.
     func setShortcut(_ shortcut: Shortcut, for action: ShortcutAction) -> String? {
-        if action == .longRecording && shortcut.key == nil { return "Add a key, such as ↓" }
+        if action != .dictation && shortcut.key == nil { return "Add a key, such as ↓" }
         if !shortcut.isUsable { return "Include ⌘, ⌥, ⌃ or fn" }
-        let other = self.shortcut(action == .dictation ? .longRecording : .dictation)
-        if shortcut.key == other.key && shortcut.modifiers == other.modifiers { return "Already in use" }
-        if action == .dictation {
-            dictationShortcut = shortcut
-            hotkeys.dictation = shortcut
-        } else {
-            longRecordingShortcut = shortcut
-            hotkeys.longRecording = shortcut
+        if shortcut.key == 53 { return "Esc is used to cancel" }
+        let taken = ShortcutAction.allCases.filter { $0 != action }.contains {
+            let other = self.shortcut($0)
+            return shortcut.key == other.key && shortcut.modifiers == other.modifiers
         }
+        if taken { return "Already in use" }
+        assign(shortcut, to: action)
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: "shortcut.\(action.rawValue)")
         return nil
     }
 
     func resetShortcuts() {
         capturing = nil
-        for action in [ShortcutAction.dictation, .longRecording] {
+        for action in ShortcutAction.allCases {
             UserDefaults.standard.removeObject(forKey: "shortcut.\(action.rawValue)")
+            assign(Self.saved(action), to: action)
         }
-        dictationShortcut = .dictationDefault
-        longRecordingShortcut = .longRecordingDefault
-        hotkeys.dictation = dictationShortcut
-        hotkeys.longRecording = longRecordingShortcut
+    }
+
+    private func assign(_ shortcut: Shortcut, to action: ShortcutAction) {
+        switch action {
+        case .dictation:
+            dictationShortcut = shortcut
+            hotkeys.dictation = shortcut
+        case .longRecording:
+            longRecordingShortcut = shortcut
+            hotkeys.longRecording = shortcut
+        case .pasteLast:
+            pasteLastShortcut = shortcut
+            hotkeys.pasteLast = shortcut
+        }
     }
 
     private static func saved(_ action: ShortcutAction) -> Shortcut {
@@ -121,7 +200,117 @@ final class AppModel {
            let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data) {
             return shortcut
         }
-        return action == .dictation ? .dictationDefault : .longRecordingDefault
+        switch action {
+        case .dictation: return .dictationDefault
+        case .longRecording: return .longRecordingDefault
+        case .pasteLast: return .pasteLastDefault
+        }
+    }
+
+    // MARK: Updates
+
+    func checkForUpdates() {
+        updateStatus = "Checking…"
+        Task {
+            do {
+                availableUpdate = try await Updates.newerRelease()
+                updateStatus = availableUpdate == nil ? "You're up to date" : ""
+            } catch {
+                updateStatus = "Could not check: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    // MARK: Meeting
+
+    static var canRecordMeetings: Bool {
+        if #available(macOS 14.2, *) { true } else { false }
+    }
+
+    /// Also captures what the Mac plays, so a call is written down from both sides.
+    private func startCallTap() {
+        guard #available(macOS 14.2, *) else { return }
+        let file = store.directory.appendingPathComponent("\(pendingName).call.caf")
+        let tap = SystemAudioTap()
+        do {
+            try tap.start(writingTo: file)
+            callTap = tap
+            pendingCallFile = file
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            show(error.localizedDescription)
+        }
+    }
+
+    private func stopCallTap() {
+        if #available(macOS 14.2, *) { (callTap as? SystemAudioTap)?.stop() }
+        callTap = nil
+    }
+
+    // MARK: Paste again and cancel
+
+    func pasteLastDictation() {
+        guard let lastDictation else { return show("No dictation yet") }
+        Paster.paste(lastDictation)
+    }
+
+    /// Throws away the recording in progress: nothing is pasted or added to the history.
+    func cancelRecording() {
+        switch phase {
+        case .idle:
+            break
+        case .dictating:
+            cancelDictation()
+        case .locked:
+            phase = .idle
+            recorder.stop()
+            stopCallTap()
+            if let call = pendingCallFile { try? FileManager.default.trashItem(at: call, resultingItemURL: nil) }
+            pendingCallFile = nil
+            // To the Trash, not deleted: a long recording may be hard to repeat.
+            if let file = pendingFile { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+            pendingFile = nil
+            show("Discarded. Audio is in Trash")
+        }
+    }
+
+    // MARK: Import
+
+    /// Copies audio or video files into the history and transcribes them.
+    func importAudio(_ urls: [URL]) {
+        Task {
+            for url in urls {
+                processing += 1
+                notch?.update()
+                let temporary = store.directory.appendingPathComponent(".import-\(UUID().uuidString).caf")
+                do {
+                    try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+                    try await Task.detached { try await AudioFiles.convert(url, to: temporary) }.value
+                    let date = Date()
+                    let title = url.deletingPathExtension().lastPathComponent
+                    let name = store.freeName(for: date, title: title)
+                    let file = store.directory.appendingPathComponent("\(name).caf")
+                    try FileManager.default.moveItem(at: temporary, to: file)
+                    let recording = Recording(date: date, duration: AudioFiles.duration(file) ?? 0, title: title,
+                                              audioFile: file.lastPathComponent, name: name)
+                    try store.add(recording)
+                    transcribe(recording.id, language: language, discardIfEmpty: true)
+                } catch {
+                    try? FileManager.default.removeItem(at: temporary)
+                    show(error.localizedDescription)
+                }
+                processing -= 1
+                notch?.update()
+            }
+        }
+    }
+
+    func chooseAudioToImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio, .movie]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Import"
+        if panel.runModal() == .OK { importAudio(panel.urls) }
     }
 
     // MARK: Storage
@@ -208,10 +397,15 @@ final class AppModel {
         processing += 1
         notch?.update()
         let choice = language
+        let terms = vocabulary
         Task {
             do {
-                let result = try await transcriber.transcribe(samples: audio.samples, language: choice)
-                if !result.text.isEmpty { Paster.paste(result.text) }
+                let result = try await transcriber.transcribe(samples: audio.samples, language: choice,
+                                                              vocabulary: terms)
+                if !result.text.isEmpty {
+                    lastDictation = result.text
+                    Paster.paste(result.text)
+                }
             } catch {
                 show(error.localizedDescription)
             }
@@ -256,6 +450,7 @@ final class AppModel {
         pendingFile = file
         pendingName = name
         phase = .locked(id)
+        startCallTap()
         notch?.show(after: 0)
     }
 
@@ -264,33 +459,67 @@ final class AppModel {
         phase = .idle
         pendingFile = nil
         let duration = recorder.stop().duration
+        stopCallTap()
+        var recording = Recording(id: id, date: startedAt, duration: duration,
+                                  audioFile: file.lastPathComponent, name: pendingName)
+        recording.callAudioFile = pendingCallFile?.lastPathComponent ?? ""
+        pendingCallFile = nil
         // Saved before transcribing, so a failure never loses the audio.
         do {
-            try store.add(Recording(id: id, date: startedAt, duration: duration,
-                                    audioFile: file.lastPathComponent, name: pendingName))
+            try store.add(recording)
         } catch {
             // The audio is on disk and is picked up at the next launch.
             show(error.localizedDescription)
         }
         notch?.update()
-        transcribe(id, language: language)
+        transcribe(id, language: language, discardIfEmpty: true)
     }
 
     /// Transcribes (or re-transcribes) a saved recording.
-    func transcribe(_ id: Recording.ID, language: LanguageChoice) {
+    /// `discardIfEmpty`: a new recording without any recognized text isn't kept.
+    func transcribe(_ id: Recording.ID, language: LanguageChoice, discardIfEmpty: Bool = false) {
         guard let recording = store.recordings.first(where: { $0.id == id }),
               !transcribing.contains(id) else { return }
         transcribing.insert(id)
         processing += 1
         notch?.update()
         let url = store.audioURL(recording)
+        let callURL = store.callAudioURL(recording)
+        let terms = vocabulary
         Task {
             do {
                 let next = try AudioFiles.reader(url)
-                let result = try await transcriber.transcribe(language: language, next: next)
+                let result = try await transcriber.transcribe(language: language, vocabulary: terms, next: next)
+                var text = result.text
+                var callURL = callURL
+                if let silent = callURL {
+                    let call = try await transcriber.transcribe(language: language, vocabulary: terms,
+                                                                next: try AudioFiles.reader(silent))
+                    if call.words.isEmpty {
+                        // Nobody on the other side: a plain note, without speaker labels.
+                        try? FileManager.default.removeItem(at: silent)
+                        try store.update(id) { $0.callAudioFile = "" }
+                        callURL = nil
+                    } else {
+                        text = Meeting.transcript(me: result.words, others: call.words)
+                    }
+                }
+                if discardIfEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let empty = store.recordings.first(where: { $0.id == id }) {
+                    store.discard(empty)
+                    show("No speech. Nothing saved")
+                    transcribing.remove(id)
+                    processing -= 1
+                    notch?.update()
+                    return
+                }
                 try store.update(id) {
-                    $0.text = result.text
+                    $0.text = text
                     $0.language = result.language
+                }
+                if let callURL, callURL.pathExtension == "caf" {
+                    let compressed = try await Task.detached { try AudioFiles.compress(callURL) }.value
+                    try store.update(id) { $0.callAudioFile = compressed.lastPathComponent }
                 }
                 if url.pathExtension == "caf" {
                     let compressed = try await Task.detached { try AudioFiles.compress(url) }.value
@@ -320,12 +549,25 @@ final class AppModel {
         }
         startedAt = Date()
         message = nil
+        liveText = ""
+        if showsLiveText {
+            live.start(language: language, vocabulary: vocabulary) { [weak self] text in
+                MainActor.assumeIsolated {
+                    if self?.phase != .idle { self?.liveText = text }
+                }
+            }
+            recorder.onSamples = { [live] in live.feed($0) }
+        } else {
+            recorder.onSamples = nil
+        }
         recorder.start { [weak self] error in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.recorder.stop()
+                self.stopCallTap()
                 self.phase = .idle
                 self.pendingFile = nil
+                self.pendingCallFile = nil
                 self.show(error.localizedDescription)
             }
         }

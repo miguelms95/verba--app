@@ -8,10 +8,12 @@
     <key>CFBundleDisplayName</key><string>Verba</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.1</string>
+    <key>CFBundleShortVersionString</key><string>0.3.0</string>
     <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Verba records the call audio during meetings you choose to record. It never leaves your Mac.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Verba records your voice to turn it into text. Audio never leaves your Mac.</string>
 </dict>

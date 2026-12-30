@@ -77,7 +77,10 @@ struct RecordingsView: View {
             ContentUnavailableView {
                 Label("No recordings yet", systemImage: "waveform")
             } description: {
-                Text("Press \(model.longRecordingShortcut.label) to start a long recording.\nHold \(model.dictationShortcut.label) to dictate where your cursor is.")
+                Text("Press \(model.longRecordingShortcut.label) to record a meeting or a note.\nHold \(model.dictationShortcut.label) to dictate where your cursor is.")
+            } actions: {
+                Button("Import Audio…", action: model.chooseAudioToImport)
+                Button("Record a Meeting", action: model.toggleLongRecording)
             }
         } else {
             HStack(spacing: 0) {
@@ -93,6 +96,19 @@ struct RecordingsView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search", text: $search).textFieldStyle(.plain)
+                if AppModel.canRecordMeetings {
+                    Button(action: model.toggleLongRecording) {
+                        Image(systemName: "person.2.wave.2").contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Record a meeting: your microphone and the call audio")
+                    .disabled(model.phase != .idle)
+                }
+                Button(action: model.chooseAudioToImport) {
+                    Image(systemName: "square.and.arrow.down").contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("Import audio (⌘O), or drop files on the window")
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
@@ -187,6 +203,8 @@ private struct RecordingDetail: View {
     @State private var unsaved = false
     @State private var autosave: Task<Void, Never>?
     @State private var player: AVAudioPlayer?
+    /// A meeting's second track, played along with the first.
+    @State private var callPlayer: AVAudioPlayer?
     @State private var playing = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
@@ -275,6 +293,7 @@ private struct RecordingDetail: View {
         .onDisappear {
             save()
             player?.stop()
+            callPlayer?.stop()
             // Only when edited here, so a change made in another app isn't undone.
             if titleFocused { model.rename(recording.id, title: title) }
             onTitle(nil)
@@ -328,12 +347,18 @@ private struct RecordingDetail: View {
     private func togglePlay() {
         if playing {
             player?.pause()
+            callPlayer?.pause()
             playing = false
             return
         }
         let url = model.store.audioURL(recording)
-        if player?.url != url { player = try? AVAudioPlayer(contentsOf: url) }
+        if player?.url != url {
+            player = try? AVAudioPlayer(contentsOf: url)
+            callPlayer = model.store.callAudioURL(recording).flatMap { try? AVAudioPlayer(contentsOf: $0) }
+        }
         playing = player?.play() ?? false
+        callPlayer?.currentTime = player?.currentTime ?? 0
+        callPlayer?.play()
     }
 
     private func iconButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {

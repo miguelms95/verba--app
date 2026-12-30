@@ -10,6 +10,8 @@ struct Recording: Identifiable, Hashable {
     var text = ""
     var language = ""
     var audioFile: String
+    /// Meetings only: the other people, recorded from the Mac's audio output.
+    var callAudioFile = ""
     /// File name of the Markdown file, without extension.
     var name: String
     /// Front matter lines added by other apps, kept as they are.
@@ -33,6 +35,7 @@ struct Recording: Identifiable, Hashable {
         if !language.isEmpty { lines.append("language: \(language)") }
         if !title.isEmpty { lines.append("title: \(Self.quote(title))") }
         lines.append("audio: \(Self.quote(audioFile))")
+        if !callAudioFile.isEmpty { lines.append("call_audio: \(Self.quote(callAudioFile))") }
         lines += extra
         lines.append("---")
         return lines.joined(separator: "\n") + "\n\n" + (text.isEmpty ? "" : text + "\n")
@@ -46,7 +49,7 @@ struct Recording: Identifiable, Hashable {
         var extra: [String] = []
         for line in lines[1..<end] {
             let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
-            if parts.count == 2, ["verba", "date", "duration", "language", "title", "audio"].contains(parts[0]) {
+            if parts.count == 2, ["verba", "date", "duration", "language", "title", "audio", "call_audio"].contains(parts[0]) {
                 fields[parts[0]] = Self.unquote(parts[1].trimmingCharacters(in: .whitespaces))
             } else {
                 extra.append(line)
@@ -61,6 +64,7 @@ struct Recording: Identifiable, Hashable {
         language = fields["language"] ?? ""
         title = fields["title"] ?? ""
         audioFile = fields["audio"] ?? ""
+        callAudioFile = fields["call_audio"] ?? ""
         text = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -182,14 +186,32 @@ final class RecordingStore {
                 try files.moveItem(at: audio, to: directory.appendingPathComponent(newAudio))
                 recording.audioFile = newAudio
             }
+            if let call = callAudioURL(recording), files.fileExists(atPath: call.path) {
+                let newCall = "\(recording.name).call.\(call.pathExtension)"
+                try files.moveItem(at: call, to: directory.appendingPathComponent(newCall))
+                recording.callAudioFile = newCall
+            }
             try files.moveItem(at: markdownURL(old), to: markdownURL(recording.name))
         }
         recordings[i] = recording
         try write(recording)
     }
 
+    func callAudioURL(_ recording: Recording) -> URL? {
+        recording.callAudioFile.isEmpty ? nil : directory.appendingPathComponent(recording.callAudioFile)
+    }
+
     func delete(_ recording: Recording) {
         if !recording.audioFile.isEmpty { try? files.removeItem(at: audioURL(recording)) }
+        if let call = callAudioURL(recording) { try? files.removeItem(at: call) }
+        try? files.removeItem(at: markdownURL(recording.name))
+        recordings.removeAll { $0.id == recording.id }
+    }
+
+    /// Removes a recording nobody asked to keep. Its audio goes to the Trash, just in case.
+    func discard(_ recording: Recording) {
+        if !recording.audioFile.isEmpty { try? files.trashItem(at: audioURL(recording), resultingItemURL: nil) }
+        if let call = callAudioURL(recording) { try? files.trashItem(at: call, resultingItemURL: nil) }
         try? files.removeItem(at: markdownURL(recording.name))
         recordings.removeAll { $0.id == recording.id }
     }
@@ -220,6 +242,14 @@ final class RecordingStore {
                     try files.copyItem(at: audio, to: audioURL(recording))
                     copied.append(audioURL(recording))
                     originals.append(audio)
+                }
+                let call = source.appendingPathComponent(recording.callAudioFile)
+                if !recording.callAudioFile.isEmpty && files.fileExists(atPath: call.path) {
+                    recording.callAudioFile = "\(recording.name).call.\(call.pathExtension)"
+                    let target = directory.appendingPathComponent(recording.callAudioFile)
+                    try files.copyItem(at: call, to: target)
+                    copied.append(target)
+                    originals.append(call)
                 }
                 try write(recording)
                 copied.append(markdownURL(recording.name))
@@ -261,14 +291,16 @@ final class RecordingStore {
 
     /// Audio left behind by a crash mid-recording shows up so it can be transcribed.
     private func recoverAudio() {
-        let known = Set(recordings.map(\.audioFile))
+        let known = Set(recordings.flatMap { [$0.audioFile, $0.callAudioFile] })
         let names = (try? files.contentsOfDirectory(atPath: directory.path)) ?? []
-        for file in names where file.hasSuffix(".caf") && !known.contains(file) {
+        for file in names where file.hasSuffix(".caf") && !file.hasSuffix(".call.caf") && !known.contains(file) {
             let name = String(file.dropLast(4))
             // Only files Verba named: the folder may hold other audio.
             guard let date = Self.stamp.date(from: String(name.prefix(19))) else { continue }
             let duration = AudioFiles.duration(directory.appendingPathComponent(file)) ?? 0
-            try? add(Recording(date: date, duration: duration, audioFile: file, name: name))
+            var recording = Recording(date: date, duration: duration, audioFile: file, name: name)
+            if names.contains("\(name).call.caf") { recording.callAudioFile = "\(name).call.caf" }
+            try? add(recording)
         }
     }
 

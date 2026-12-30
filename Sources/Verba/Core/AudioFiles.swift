@@ -22,6 +22,46 @@ enum AudioFiles {
         return Double(file.length) / file.processingFormat.sampleRate
     }
 
+    /// Converts any audio or video file macOS can read into the 16 kHz mono CAF Verba works with.
+    static func convert(_ source: URL, to target: URL) async throws {
+        let asset = AVURLAsset(url: source)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard !tracks.isEmpty else {
+            throw TranscriberError(errorDescription: "No audio in \(source.lastPathComponent)")
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        guard reader.startReading() else {
+            throw reader.error ?? TranscriberError(errorDescription: "Could not read the audio")
+        }
+        do {
+            let file = try AVAudioFile(forWriting: target, settings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+            ], commonFormat: .pcmFormatFloat32, interleaved: false)
+            while let sample = output.copyNextSampleBuffer() {
+                let count = CMSampleBufferGetNumSamples(sample)
+                guard count > 0, let block = CMSampleBufferGetDataBuffer(sample),
+                      let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                    frameCapacity: AVAudioFrameCount(count)) else { continue }
+                buffer.frameLength = buffer.frameCapacity
+                let status = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 4,
+                                                        destination: buffer.floatChannelData![0])
+                guard status == noErr else { throw TranscriberError(errorDescription: "Could not read the audio") }
+                try file.write(from: buffer)
+            }
+            if reader.status == .failed { throw reader.error! }
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+    }
+
     /// Re-encodes to AAC (about 15 MB per hour) and removes the PCM original.
     static func compress(_ source: URL) throws -> URL {
         let target = source.deletingPathExtension().appendingPathExtension("m4a")

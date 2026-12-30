@@ -16,6 +16,8 @@ final class AudioRecorder: @unchecked Sendable {
                                       channels: 1, interleaved: false)!
 
     var level: Float { lock.withLock { currentLevel } }
+    /// Every captured chunk, on the audio thread. Set before `start`.
+    var onSamples: (([Float]) -> Void)?
 
     func start(onError: @escaping (Error) -> Void) {
         lock.withLock {
@@ -105,6 +107,7 @@ final class AudioRecorder: @unchecked Sendable {
         let count = Int(out.frameLength)
         guard count > 0, let data = out.floatChannelData?[0] else { return }
         let chunk = UnsafeBufferPointer(start: data, count: count)
+        onSamples?(Array(chunk))
         let rms = (chunk.reduce(0) { $0 + $1 * $1 } / Float(count)).squareRoot()
         lock.withLock {
             frames += count

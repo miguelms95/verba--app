@@ -3,14 +3,25 @@ import AppKit
 /// Global shortcuts through an event tap (needs the Accessibility permission).
 ///  - dictation: active while held
 ///  - long recording: press to start, press again to stop
+///  - paste the last dictation again
+///  - Esc with the long recording's modifiers: discard the recording
 final class HotkeyMonitor {
     var onHoldStart: () -> Void = {}
     var onHoldEnd: () -> Void = {}
     var onHoldCancel: () -> Void = {}
     var onLockKey: () -> Void = {}
+    var onPasteLast: () -> Void = {}
+    var onCancelKey: () -> Void = {}
 
     var dictation = Shortcut.dictationDefault
     var longRecording = Shortcut.longRecordingDefault
+    var pasteLast = Shortcut.pasteLastDefault
+    var isLongRecording = false
+
+    /// Held with Esc to cancel. Plain Esc is left alone: it would end a meeting by accident.
+    var cancelModifiers: UInt64 {
+        [longRecording.modifiers, dictation.modifiers].first { $0 != 0 } ?? Shortcut.Modifier.rightCommand.rawValue
+    }
     /// Set while a new shortcut is being typed in Settings.
     var isSuspended = false {
         didSet { if isSuspended && holding { finish(onHoldCancel) } }
@@ -78,6 +89,19 @@ final class HotkeyMonitor {
         case .keyDown:
             if swallowed.contains(key) { return true }
             let repeated = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            if !repeated && key == 53 && ((holding && held == dictation.modifiers)
+                || (isLongRecording && held == cancelModifiers)) {
+                holding = false
+                swallowed.insert(key)
+                DispatchQueue.main.async(execute: onCancelKey)
+                return true
+            }
+            if !repeated && key == pasteLast.key && held == pasteLast.modifiers {
+                if holding { finish(onHoldCancel) }
+                swallowed.insert(key)
+                DispatchQueue.main.async(execute: onPasteLast)
+                return true
+            }
             if !repeated && key == longRecording.key && held == longRecording.modifiers {
                 holding = false
                 swallowed.insert(key)
