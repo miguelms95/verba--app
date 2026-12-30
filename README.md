@@ -4,7 +4,7 @@
 
 <h1 align="center">Verba</h1>
 
-<p align="center"><b>Speak once. Paste anywhere.</b></p>
+<p align="center"><b>Talk, don't type. Offline.</b></p>
 
 <p align="center">
   Native macOS voice-to-text in Spanish and English, running entirely on your Mac.

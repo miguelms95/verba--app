@@ -63,7 +63,7 @@ struct MainView: View {
                     Text("Verba")
                         .font(.system(size: 15, weight: .semibold))
                 }
-                Text("Speak once. Paste anywhere.")
+                Text("Talk, don't type. Offline.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
