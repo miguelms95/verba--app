@@ -26,7 +26,7 @@ struct VerbaApp: App {
             MainView(model: delegate.model)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 900, height: 580)
+        .defaultSize(width: 900, height: 760)
 
         MenuBarExtra("Verba", systemImage: "waveform") {
             MenuContent(model: delegate.model)
