@@ -27,6 +27,7 @@ struct VerbaApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 900, height: 760)
+        .commands { ZoomCommands() }
 
         MenuBarExtra("Verba", systemImage: "waveform") {
             MenuContent(model: delegate.model)

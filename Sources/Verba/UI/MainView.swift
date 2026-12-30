@@ -11,6 +11,7 @@ enum Section: String, CaseIterable, Identifiable {
 
 struct MainView: View {
     let model: AppModel
+    @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var section = Section.recordings
     @State private var showsHints = false
     @State private var flagsMonitor: Any?
@@ -26,10 +27,14 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor))
+            // A light tint keeps text readable over busy wallpapers.
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.45))
         }
-        .font(.system(size: 13))
+        // Set directly: the environment below doesn't reach this view's own modifiers.
+        .font(.system(size: 13 * zoom))
+        .environment(\.zoom, zoom)
         .frame(minWidth: 760, minHeight: 460)
+        .background(TranslucentBackground())
         .ignoresSafeArea()
         .onAppear(perform: watchLeftCommand)
         .onDisappear {
@@ -61,10 +66,10 @@ struct MainView: View {
                         .frame(width: 30, height: 30)
                         .padding(-3)
                     Text("Verba")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                 }
                 Text("Talk, don't type. Offline.")
-                    .font(.system(size: 10.5))
+                    .scaledFont(10.5)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -78,7 +83,7 @@ struct MainView: View {
                         Spacer()
                         if showsHints {
                             Text("⌘\(String(item.key))")
-                                .font(.system(size: 11, weight: .medium))
+                                .scaledFont(11, weight: .medium)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -95,7 +100,7 @@ struct MainView: View {
             if !model.microphoneGranted || !model.accessibilityGranted {
                 Button { section = .settings } label: {
                     Label("Permissions needed", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
+                        .scaledFont(11)
                         .foregroundStyle(.orange)
                 }
                 .buttonStyle(.plain)
@@ -106,7 +111,6 @@ struct MainView: View {
         .padding(.horizontal, 10)
         .padding(.top, 44)
         .padding(.bottom, 12)
-        .frame(width: 180)
-        .background(.regularMaterial)
+        .frame(width: 180 * zoom)
     }
 }

@@ -5,7 +5,7 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            form
+            form.scaledFont(13)
             footer
         }
     }
@@ -18,7 +18,7 @@ struct SettingsView: View {
                 link("miguelms.es", "https://miguelms.es")
             }
         }
-        .font(.system(size: 11))
+        .scaledFont(11)
         .foregroundStyle(.secondary)
         .padding(.vertical, 14)
     }

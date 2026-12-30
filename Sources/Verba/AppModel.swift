@@ -139,6 +139,12 @@ final class AppModel {
         }
     }
 
+    /// Saves a transcript edited by hand.
+    func setText(_ id: Recording.ID, _ text: String) {
+        guard !transcribing.contains(id) else { return }
+        do { try store.update(id) { $0.text = text } } catch { show(error.localizedDescription) }
+    }
+
     func rename(_ id: Recording.ID, title: String) {
         guard !transcribing.contains(id) else { return }
         do { try store.rename(id, title: title) } catch { show(error.localizedDescription) }

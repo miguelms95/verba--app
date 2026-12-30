@@ -4,9 +4,12 @@ import SwiftUI
 
 struct RecordingsView: View {
     let model: AppModel
+    @Environment(\.zoom) private var zoom
     @State private var selection: Recording.ID?
     @State private var search = ""
     @State private var pendingDelete: Recording?
+    /// A title being typed, shown in the list before the files are renamed.
+    @State private var typing: (id: Recording.ID, title: String)?
     @State private var keyMonitor: Any?
 
     private var filtered: [Recording] {
@@ -33,6 +36,9 @@ struct RecordingsView: View {
                 Text("“\(recording.displayTitle)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
             }
             .onAppear(perform: watchDeleteKey)
+            .onChange(of: search) {
+                if !filtered.contains(where: { $0.id == selection }) { selection = nil }
+            }
             .onDisappear {
                 if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
                 keyMonitor = nil
@@ -75,7 +81,7 @@ struct RecordingsView: View {
             }
         } else {
             HStack(spacing: 0) {
-                list.frame(width: 260)
+                list.frame(width: 260 * zoom)
                 Divider()
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -95,7 +101,7 @@ struct RecordingsView: View {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(days, id: \.day) { group in
                         Text(dayTitle(group.day))
-                            .font(.system(size: 11, weight: .medium))
+                            .scaledFont(11, weight: .medium)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
                             .padding(.top, 10)
@@ -109,21 +115,24 @@ struct RecordingsView: View {
         }
     }
 
+    /// The clicked recording stays open even if an edit stops it matching the search.
     private var selected: Recording? {
-        filtered.first { $0.id == selection } ?? filtered.first
+        model.store.recordings.first { $0.id == selection } ?? filtered.first
     }
 
     private func row(_ recording: Recording) -> some View {
-        Button {
+        var shown = recording
+        if let typing, typing.id == recording.id { shown.title = typing.title }
+        return Button {
             selection = recording.id
             // Leave the search field, so ⌫ applies to the row.
             NSApp.keyWindow?.makeFirstResponder(nil)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.transcribing.contains(recording.id) ? "Transcribing…" : recording.displayTitle)
+                Text(model.transcribing.contains(recording.id) ? "Transcribing…" : shown.displayTitle)
                     .lineLimit(1)
                 Text("\(recording.date.formatted(date: .omitted, time: .shortened)) · \(formatDuration(recording.duration))")
-                    .font(.system(size: 11))
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,7 +151,18 @@ struct RecordingsView: View {
 
     @ViewBuilder private var detail: some View {
         if let selected {
-            RecordingDetail(model: model, recording: selected) { askToDelete(selected) }.id(selected.id)
+            RecordingDetail(model: model, recording: selected,
+                            onEdit: { selection = selected.id },
+                            onTitle: { title in
+                                if let title {
+                                    selection = selected.id
+                                    typing = (selected.id, title)
+                                } else if typing?.id == selected.id {
+                                    typing = nil
+                                }
+                            },
+                            onDelete: { askToDelete(selected) })
+                .id(selected.id)
         } else {
             Text("No matches").foregroundStyle(.secondary)
         }
@@ -158,7 +178,14 @@ struct RecordingsView: View {
 private struct RecordingDetail: View {
     let model: AppModel
     let recording: Recording
+    let onEdit: () -> Void
+    /// The title as it's typed; nil once editing ends.
+    let onTitle: (String?) -> Void
     let onDelete: () -> Void
+    @State private var draft = ""
+    /// Typed here and not yet written to disk.
+    @State private var unsaved = false
+    @State private var autosave: Task<Void, Never>?
     @State private var player: AVAudioPlayer?
     @State private var playing = false
     @State private var title = ""
@@ -173,13 +200,15 @@ private struct RecordingDetail: View {
                 Text("\(recording.date.formatted(date: .abbreviated, time: .shortened)) · \(formatDuration(recording.duration))\(recording.language.isEmpty ? "" : " · " + recording.language.uppercased())")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // Shrinks rather than cutting off when zoomed in.
+                    .minimumScaleFactor(0.7)
                 Spacer()
                 iconButton(playing ? "pause" : "play", help: playing ? "Pause" : "Play audio", action: togglePlay)
-                iconButton("doc.on.doc", help: "Copy text") { Paster.copy(recording.text) }
+                iconButton("doc.on.doc", help: "Copy text") { Paster.copy(draft) }
                 Menu {
-                    Button("Auto-detect") { model.transcribe(recording.id, language: .auto) }
-                    Button("Español") { model.transcribe(recording.id, language: .es) }
-                    Button("English") { model.transcribe(recording.id, language: .en) }
+                    Button("Auto-detect") { transcribeAgain(.auto) }
+                    Button("Español") { transcribeAgain(.es) }
+                    Button("English") { transcribeAgain(.en) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -196,7 +225,7 @@ private struct RecordingDetail: View {
             Divider()
             TextField("Add a title", text: $title)
                 .textFieldStyle(.plain)
-                .font(.system(size: 18, weight: .semibold))
+                .scaledFont(18, weight: .semibold)
                 .focused($titleFocused)
                 .onSubmit { titleFocused = false }
                 .disabled(busy)
@@ -206,31 +235,94 @@ private struct RecordingDetail: View {
                 ProgressView("Transcribing…").controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    Text(recording.text.isEmpty ? "No transcript. Use ↻ to transcribe." : recording.text)
-                        .font(.system(size: 14))
-                        .lineSpacing(5)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: 640, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 14)
-                }
+                editor
             }
         }
         .onReceive(tick) { _ in
             if playing, player?.isPlaying != true { playing = false }
         }
-        .onAppear { title = recording.title }
+        .onAppear {
+            title = recording.title
+            draft = recording.text
+        }
+        // Transcribed again, or edited in another app.
+        .onChange(of: recording.text) { _, new in
+            if new != draft.trimmingCharacters(in: .whitespacesAndNewlines) {
+                autosave?.cancel()
+                unsaved = false
+                draft = new
+            }
+        }
+        // Before leaving: another app may edit the file, or Verba may quit.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            save()
+            if titleFocused { model.rename(recording.id, title: title) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            save()
+            if titleFocused { model.rename(recording.id, title: title) }
+        }
         .onChange(of: recording.title) { _, new in title = new }
+        .onChange(of: title) { _, new in
+            if titleFocused { onTitle(new) }
+        }
         .onChange(of: titleFocused) { _, focused in
-            if !focused { model.rename(recording.id, title: title) }
+            if !focused {
+                model.rename(recording.id, title: title)
+                onTitle(nil)
+            }
         }
         .onDisappear {
+            save()
             player?.stop()
             // Only when edited here, so a change made in another app isn't undone.
             if titleFocused { model.rename(recording.id, title: title) }
+            onTitle(nil)
         }
+    }
+
+    private var editor: some View {
+        // Only typing goes through this setter, so loading text never marks it unsaved.
+        let text = Binding(get: { draft }, set: { new in
+            guard new != draft else { return }
+            draft = new
+            unsaved = true
+            onEdit()
+            autosave?.cancel()
+            autosave = Task {
+                try? await Task.sleep(for: .seconds(0.6))
+                if !Task.isCancelled { save() }
+            }
+        })
+        return TextEditor(text: text)
+            .scaledFont(14)
+            .lineSpacing(5)
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text("No transcript. Type here, or use ↻ to transcribe.")
+                        .scaledFont(14)
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(maxWidth: 650)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 19)
+            .padding(.vertical, 14)
+    }
+
+    private func save() {
+        guard unsaved else { return }
+        autosave?.cancel()
+        unsaved = false
+        model.setText(recording.id, draft)
+    }
+
+    private func transcribeAgain(_ language: LanguageChoice) {
+        save()
+        model.transcribe(recording.id, language: language)
     }
 
     private func togglePlay() {
