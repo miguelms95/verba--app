@@ -59,6 +59,16 @@ Transcribe a 16 kHz mono file without the UI:
 build/Verba.app/Contents/MacOS/Verba --transcribe audio.wav [auto|es|en]
 ```
 
+## Release
+
+Pushing a tag builds, signs, notarizes and publishes the `.dmg`:
+
+```sh
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+The workflow needs these repository secrets: `MACOS_CERT_P12` (the Developer ID Application certificate and key, exported as `.p12`, base64), `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific password).
+
 ## Credits
 
 Speech recognition: [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0). Voice activity detection: [Silero VAD](https://github.com/snakers4/silero-vad) (MIT). See [third-party notices](Resources/THIRD-PARTY-NOTICES.txt).
