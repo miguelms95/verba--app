@@ -6,8 +6,11 @@ struct RecordingsView: View {
     let model: AppModel
     @Environment(\.zoom) private var zoom
     @State private var selection: Recording.ID?
+    /// Two or more rows picked with ⌘ or ⇧ click; empty the rest of the time.
+    @State private var marked: Set<Recording.ID> = []
     @State private var search = ""
-    @State private var pendingDelete: Recording?
+    /// Empty when no confirmation is showing.
+    @State private var pendingDelete: [Recording] = []
     /// A title being typed, shown in the list before the files are renamed.
     @State private var typing: (id: Recording.ID, title: String)?
     @State private var keyMonitor: Any?
@@ -27,16 +30,24 @@ struct RecordingsView: View {
 
     var body: some View {
         content
-            .confirmationDialog("Delete this recording and its audio?",
-                                isPresented: Binding(get: { pendingDelete != nil },
-                                                     set: { if !$0 { pendingDelete = nil } }),
-                                presenting: pendingDelete) { recording in
-                Button("Delete", role: .destructive) { delete(recording) }
-            } message: { recording in
-                Text("“\(recording.displayTitle)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
+            .confirmationDialog(pendingDelete.count > 1 ? "Delete \(pendingDelete.count) recordings and their audio?"
+                                    : "Delete this recording and its audio?",
+                                isPresented: Binding(get: { !pendingDelete.isEmpty },
+                                                     set: { if !$0 { pendingDelete = [] } }),
+                                presenting: pendingDelete) { recordings in
+                Button("Delete", role: .destructive) { delete(recordings) }
+            } message: { recordings in
+                if let recording = recordings.first, recordings.count == 1 {
+                    Text("“\(recording.displayTitle)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
+                } else {
+                    Text("This can't be undone.")
+                }
             }
             .onAppear(perform: watchDeleteKey)
             .onChange(of: search) {
+                // Never delete rows that the search has hidden.
+                marked.formIntersection(filtered.map(\.id))
+                if marked.count < 2 { marked = [] }
                 if !filtered.contains(where: { $0.id == selection }) { selection = nil }
             }
             .onDisappear {
@@ -45,18 +56,48 @@ struct RecordingsView: View {
             }
     }
 
-    private func askToDelete(_ recording: Recording) {
-        guard !model.transcribing.contains(recording.id) else { return }
-        pendingDelete = recording
+    private var markedRecordings: [Recording] {
+        filtered.filter { marked.contains($0.id) }
+    }
+
+    private func askToDelete(_ recordings: [Recording]) {
+        pendingDelete = recordings.filter { !model.transcribing.contains($0.id) }
     }
 
     /// Deletes and moves the selection to the neighbouring row.
-    private func delete(_ recording: Recording) {
+    private func delete(_ recordings: [Recording]) {
         let items = filtered
-        if selected?.id == recording.id, let i = items.firstIndex(of: recording) {
-            selection = i + 1 < items.count ? items[i + 1].id : (i > 0 ? items[i - 1].id : nil)
+        let gone = Set(recordings.map(\.id))
+        if let current = selected, gone.contains(current.id), let i = items.firstIndex(of: current) {
+            selection = (items[(i + 1)...].first { !gone.contains($0.id) }
+                ?? items[..<i].last { !gone.contains($0.id) })?.id
         }
-        model.delete(recording)
+        marked = []
+        recordings.forEach(model.delete)
+    }
+
+    private func click(_ recording: Recording) {
+        let flags = NSEvent.modifierFlags
+        var picked = marked.isEmpty ? Set([selected?.id].compactMap { $0 }) : marked
+        if flags.contains(.command) {
+            if picked.remove(recording.id) == nil { picked.insert(recording.id) }
+        } else if flags.contains(.shift),
+                  let from = filtered.firstIndex(where: { $0.id == selected?.id }),
+                  let to = filtered.firstIndex(of: recording) {
+            picked = Set(filtered[min(from, to)...max(from, to)].map(\.id))
+        } else {
+            picked = [recording.id]
+        }
+        marked = picked.count > 1 ? picked : []
+        // ⇧ keeps its starting row; unmarking the open row opens another marked one.
+        if picked.count == 1 {
+            selection = picked.first
+        } else if flags.contains(.command) {
+            selection = picked.contains(recording.id) ? recording.id
+                : filtered.first { picked.contains($0.id) }?.id
+        }
+        // Leave the search field, so ⌫ applies to the rows.
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
     /// ⌫ / ⌦ on the selected recording. Left alone while typing in the search field.
@@ -67,7 +108,7 @@ struct RecordingsView: View {
                   let window = event.window, window.sheetParent == nil, window.attachedSheet == nil,
                   !(window.firstResponder is NSText),
                   let selected else { return event }
-            askToDelete(selected)
+            askToDelete(marked.isEmpty ? [selected] : markedRecordings)
             return nil
         }
     }
@@ -139,11 +180,8 @@ struct RecordingsView: View {
     private func row(_ recording: Recording) -> some View {
         var shown = recording
         if let typing, typing.id == recording.id { shown.title = typing.title }
-        return Button {
-            selection = recording.id
-            // Leave the search field, so ⌫ applies to the row.
-            NSApp.keyWindow?.makeFirstResponder(nil)
-        } label: {
+        let highlighted = marked.isEmpty ? selected?.id == recording.id : marked.contains(recording.id)
+        return Button { click(recording) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.transcribing.contains(recording.id) ? "Transcribing…" : shown.displayTitle)
                     .lineLimit(1)
@@ -154,19 +192,30 @@ struct RecordingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(selected?.id == recording.id ? Color.primary.opacity(0.08) : .clear,
+            .background(highlighted ? Color.primary.opacity(0.08) : .clear,
                         in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Copy text") { Paster.copy(recording.text) }
-            Button("Delete…", role: .destructive) { askToDelete(recording) }
+            if marked.contains(recording.id) {
+                Button("Copy text") { Paster.copy(markedRecordings.map(\.text).joined(separator: "\n\n")) }
+                Button("Delete \(marked.count) Recordings…", role: .destructive) { askToDelete(markedRecordings) }
+            } else {
+                Button("Copy text") { Paster.copy(recording.text) }
+                Button("Delete…", role: .destructive) { askToDelete([recording]) }
+            }
         }
     }
 
     @ViewBuilder private var detail: some View {
-        if let selected {
+        if !marked.isEmpty {
+            ContentUnavailableView {
+                Label("\(marked.count) recordings selected", systemImage: "checklist")
+            } actions: {
+                Button("Delete…", role: .destructive) { askToDelete(markedRecordings) }
+            }
+        } else if let selected {
             RecordingDetail(model: model, recording: selected,
                             onEdit: { selection = selected.id },
                             onTitle: { title in
@@ -177,7 +226,7 @@ struct RecordingsView: View {
                                     typing = nil
                                 }
                             },
-                            onDelete: { askToDelete(selected) })
+                            onDelete: { askToDelete([selected]) })
                 .id(selected.id)
         } else {
             Text("No matches").foregroundStyle(.secondary)
