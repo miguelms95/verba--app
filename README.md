@@ -23,7 +23,7 @@
 - **Fast:** speech recognition by [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR).
 - **Spanish and English**, detected automatically or chosen by you, with punctuation.
 - **Plain files:** each long recording is saved as Markdown (date, optional title, transcript) next to its audio, in `~/verba` or any folder you pick.
-- **History:** search, play back, rename, copy, transcribe again and delete.
+- **History:** search, edit transcripts (saved as you type), play back, rename, copy, transcribe again and delete.
 - **Your shortcuts:** change them in Settings.
 - **Menu bar:** keeps working with the window closed.
 
@@ -33,6 +33,7 @@
 | Start or stop a long recording | Right ⌘ + ↓ |
 | Recordings / Settings | ⌘1 / ⌘2 |
 | Delete the selected recording | ⌫ |
+| Zoom in / out / reset | ⌘+ / ⌘− / ⌘0 |
 
 ## Install
 
@@ -46,8 +47,10 @@ Requires macOS 14 or later on Apple Silicon.
 Needs Xcode and Rust. The first build downloads TinyASR at a pinned revision.
 
 ```sh
-scripts/build.sh      # build/Verba.app
-scripts/make-dmg.sh   # build/Verba-<version>.dmg, notarized if you have a Developer ID
+make run        # build and launch
+make watch      # rebuild and relaunch on every change
+make install    # copy to /Applications
+make dmg        # build/Verba-<version>.dmg, notarized if you have a Developer ID
 ```
 
 Transcribe a 16 kHz mono file without the UI:
