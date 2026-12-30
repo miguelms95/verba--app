@@ -7,7 +7,8 @@
 <p align="center"><b>Talk, don't type. Offline.</b></p>
 
 <p align="center">
-  Native macOS voice-to-text in Spanish and English, running entirely on your Mac.
+  Native macOS voice-to-text in Spanish and English, running entirely on your Mac.<br>
+  The whole app weighs less than 50 MB, speech model included.
 </p>
 
 <p align="center">
@@ -37,7 +38,7 @@
 
 ## Install
 
-Requires macOS 14 or later on Apple Silicon.
+Requires macOS 14 or later on Apple Silicon. The download is about 40 MB and the installed app under 50 MB.
 
 1. Download the `.dmg` from [Releases](https://github.com/miguelms95/verba--app/releases/latest) and drag **Verba** to Applications.
 2. Open it and allow **Microphone** and **Accessibility** (used for the shortcuts and pasting).
