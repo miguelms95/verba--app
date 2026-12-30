@@ -60,7 +60,7 @@ struct DropHighlight: View {
                 .strokeBorder(
                     LinearGradient(colors: [.red, .orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing),
                     style: StrokeStyle(lineWidth: 2.5, dash: [10, 8], dashPhase: phase))
-                .padding(16)
+                .padding(30)
             VStack(spacing: 14) {
                 Image(systemName: "waveform")
                     .font(.system(size: 54, weight: .medium))

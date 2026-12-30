@@ -142,17 +142,19 @@ struct RecordingsView: View {
                         Image(systemName: "person.2.wave.2").contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .help("Record a meeting: your microphone and the call audio")
                     .disabled(model.phase != .idle)
+                    .tooltip("Record a meeting")
                 }
                 Button(action: model.chooseAudioToImport) {
                     Image(systemName: "square.and.arrow.down").contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .help("Import audio (⌘O), or drop files on the window")
+                .tooltip("Import audio  ⌘O")
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
+            // Tooltips hang below this bar, over the list.
+            .zIndex(1)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
