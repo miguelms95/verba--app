@@ -11,7 +11,9 @@ struct RecordingsView: View {
 
     private var filtered: [Recording] {
         search.isEmpty ? model.store.recordings
-            : model.store.recordings.filter { $0.text.localizedStandardContains(search) }
+            : model.store.recordings.filter {
+                $0.text.localizedStandardContains(search) || $0.title.localizedStandardContains(search)
+            }
     }
 
     private var days: [(day: Date, items: [Recording])] {
@@ -28,7 +30,7 @@ struct RecordingsView: View {
                                 presenting: pendingDelete) { recording in
                 Button("Delete", role: .destructive) { delete(recording) }
             } message: { recording in
-                Text("“\(recording.title)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
+                Text("“\(recording.displayTitle)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
             }
             .onAppear(perform: watchDeleteKey)
             .onDisappear {
@@ -118,7 +120,7 @@ struct RecordingsView: View {
             NSApp.keyWindow?.makeFirstResponder(nil)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.transcribing.contains(recording.id) ? "Transcribing…" : recording.title)
+                Text(model.transcribing.contains(recording.id) ? "Transcribing…" : recording.displayTitle)
                     .lineLimit(1)
                 Text("\(recording.date.formatted(date: .omitted, time: .shortened)) · \(formatDuration(recording.duration))")
                     .font(.system(size: 11))
@@ -159,6 +161,8 @@ private struct RecordingDetail: View {
     let onDelete: () -> Void
     @State private var player: AVAudioPlayer?
     @State private var playing = false
+    @State private var title = ""
+    @FocusState private var titleFocused: Bool
 
     private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     private var busy: Bool { model.transcribing.contains(recording.id) }
@@ -190,6 +194,14 @@ private struct RecordingDetail: View {
             .padding(.horizontal, 16)
             .frame(height: 44)
             Divider()
+            TextField("Add a title", text: $title)
+                .textFieldStyle(.plain)
+                .font(.system(size: 18, weight: .semibold))
+                .focused($titleFocused)
+                .onSubmit { titleFocused = false }
+                .disabled(busy)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
             if busy {
                 ProgressView("Transcribing…").controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -201,14 +213,24 @@ private struct RecordingDetail: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: 640, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(24)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 14)
                 }
             }
         }
         .onReceive(tick) { _ in
             if playing, player?.isPlaying != true { playing = false }
         }
-        .onDisappear { player?.stop() }
+        .onAppear { title = recording.title }
+        .onChange(of: recording.title) { _, new in title = new }
+        .onChange(of: titleFocused) { _, focused in
+            if !focused { model.rename(recording.id, title: title) }
+        }
+        .onDisappear {
+            player?.stop()
+            // Only when edited here, so a change made in another app isn't undone.
+            if titleFocused { model.rename(recording.id, title: title) }
+        }
     }
 
     private func togglePlay() {

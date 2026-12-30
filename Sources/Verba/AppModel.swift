@@ -18,7 +18,7 @@ final class AppModel {
         case dictation, longRecording
     }
 
-    let store = RecordingStore()
+    let store: RecordingStore
     private(set) var phase = Phase.idle
     private(set) var startedAt = Date()
     private(set) var processing = 0
@@ -43,11 +43,16 @@ final class AppModel {
     private let hotkeys = HotkeyMonitor()
     private var notch: NotchController?
     private var pendingFile: URL?
+    private var pendingName = ""
     private var messageTask: Task<Void, Never>?
 
     var level: Float { recorder.level }
 
     init() {
+        let custom = UserDefaults.standard.string(forKey: "storageFolder")
+        store = RecordingStore(directory: custom.map { URL(fileURLWithPath: $0) } ?? RecordingStore.defaultDirectory)
+        store.importLegacy(from: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Verba"))
         language = LanguageChoice(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .auto
     }
 
@@ -60,6 +65,14 @@ final class AppModel {
         hotkeys.onHoldEnd = { [weak self] in MainActor.assumeIsolated { self?.endDictation() } }
         hotkeys.onHoldCancel = { [weak self] in MainActor.assumeIsolated { self?.cancelDictation() } }
         hotkeys.onLockKey = { [weak self] in MainActor.assumeIsolated { self?.toggleLongRecording() } }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isBusy else { return }
+                self.store.reload()
+            }
+        }
         requestMicrophone()
         if !AXIsProcessTrusted() { requestAccessibility() }
         refreshPermissions()
@@ -109,6 +122,26 @@ final class AppModel {
             return shortcut
         }
         return action == .dictation ? .dictationDefault : .longRecordingDefault
+    }
+
+    // MARK: Storage
+
+    /// Recording or transcribing: the files must stay where they are.
+    var isBusy: Bool { phase != .idle || processing > 0 }
+
+    func setStorageFolder(_ url: URL) {
+        guard !isBusy else { return }
+        do {
+            try store.move(to: url)
+            UserDefaults.standard.set(url.path, forKey: "storageFolder")
+        } catch {
+            show("Could not move recordings: \(error.localizedDescription)")
+        }
+    }
+
+    func rename(_ id: Recording.ID, title: String) {
+        guard !transcribing.contains(id) else { return }
+        do { try store.rename(id, title: title) } catch { show(error.localizedDescription) }
     }
 
     // MARK: Permissions
@@ -203,8 +236,10 @@ final class AppModel {
 
     private func lock() {
         let id = UUID()
-        let file = store.directory.appendingPathComponent("\(id.uuidString).caf")
+        let name = store.freeName(for: startedAt)
+        let file = store.directory.appendingPathComponent("\(name).caf")
         do {
+            try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
             try recorder.persist(to: file)
         } catch {
             recorder.stop()
@@ -213,6 +248,7 @@ final class AppModel {
             return
         }
         pendingFile = file
+        pendingName = name
         phase = .locked(id)
         notch?.show(after: 0)
     }
@@ -223,7 +259,13 @@ final class AppModel {
         pendingFile = nil
         let duration = recorder.stop().duration
         // Saved before transcribing, so a failure never loses the audio.
-        store.add(Recording(id: id, date: startedAt, duration: duration, audioFile: file.lastPathComponent))
+        do {
+            try store.add(Recording(id: id, date: startedAt, duration: duration,
+                                    audioFile: file.lastPathComponent, name: pendingName))
+        } catch {
+            // The audio is on disk and is picked up at the next launch.
+            show(error.localizedDescription)
+        }
         notch?.update()
         transcribe(id, language: language)
     }
@@ -240,13 +282,13 @@ final class AppModel {
             do {
                 let next = try AudioFiles.reader(url)
                 let result = try await transcriber.transcribe(language: language, next: next)
-                store.update(id) {
+                try store.update(id) {
                     $0.text = result.text
                     $0.language = result.language
                 }
                 if url.pathExtension == "caf" {
                     let compressed = try await Task.detached { try AudioFiles.compress(url) }.value
-                    store.update(id) { $0.audioFile = compressed.lastPathComponent }
+                    try store.update(id) { $0.audioFile = compressed.lastPathComponent }
                 }
             } catch {
                 show(error.localizedDescription)

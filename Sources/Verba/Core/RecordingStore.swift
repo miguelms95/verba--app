@@ -1,78 +1,283 @@
 import Foundation
 import Observation
 
-struct Recording: Identifiable, Codable, Hashable {
+/// One long recording: a Markdown file (front matter + transcript) next to its audio.
+struct Recording: Identifiable, Hashable {
     var id = UUID()
     var date = Date()
     var duration: Double
+    var title = ""
     var text = ""
     var language = ""
     var audioFile: String
+    /// File name of the Markdown file, without extension.
+    var name: String
+    /// Front matter lines added by other apps, kept as they are.
+    var extra: [String] = []
 
-    var title: String {
+    var displayTitle: String {
+        if !title.isEmpty { return title }
         let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return first.isEmpty ? "No transcript" : first
+    }
+
+    // MARK: Markdown
+
+    var markdown: String {
+        var lines = [
+            "---",
+            "verba: \(id.uuidString)",
+            "date: \(Self.dateFormat(date))",
+            "duration: \(String(format: "%.1f", duration))",
+        ]
+        if !language.isEmpty { lines.append("language: \(language)") }
+        if !title.isEmpty { lines.append("title: \(Self.quote(title))") }
+        lines.append("audio: \(Self.quote(audioFile))")
+        lines += extra
+        lines.append("---")
+        return lines.joined(separator: "\n") + "\n\n" + (text.isEmpty ? "" : text + "\n")
+    }
+
+    /// nil for Markdown files that aren't Verba's, so a shared folder (an Obsidian vault) is safe.
+    init?(markdown: String, name: String) {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
+        var fields: [String: String] = [:]
+        var extra: [String] = []
+        for line in lines[1..<end] {
+            let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
+            if parts.count == 2, ["verba", "date", "duration", "language", "title", "audio"].contains(parts[0]) {
+                fields[parts[0]] = Self.unquote(parts[1].trimmingCharacters(in: .whitespaces))
+            } else {
+                extra.append(line)
+            }
+        }
+        guard let id = fields["verba"].flatMap(UUID.init) else { return nil }
+        self.id = id
+        self.name = name
+        self.extra = extra
+        date = fields["date"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
+        duration = fields["duration"].flatMap(Double.init) ?? 0
+        language = fields["language"] ?? ""
+        title = fields["title"] ?? ""
+        audioFile = fields["audio"] ?? ""
+        text = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    init(id: UUID = UUID(), date: Date, duration: Double, title: String = "", text: String = "",
+         language: String = "", audioFile: String, name: String) {
+        self.id = id
+        self.date = date
+        self.duration = duration
+        self.title = title
+        self.text = text
+        self.language = language
+        self.audioFile = audioFile
+        self.name = name
+    }
+
+    private static func dateFormat(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return formatter.string(from: date)
+    }
+
+    /// A JSON string is also a valid YAML string.
+    private static func quote(_ value: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return (try? String(data: encoder.encode(value), encoding: .utf8)) ?? "\"\""
+    }
+
+    private static func unquote(_ value: String) -> String {
+        guard value.hasPrefix("\"") else { return value }
+        return (try? JSONDecoder().decode(String.self, from: Data(value.utf8))) ?? value
     }
 }
 
 @MainActor @Observable
 final class RecordingStore {
     private(set) var recordings: [Recording] = []
+    private(set) var directory: URL
 
-    let directory: URL
-    private var index: URL { directory.appendingPathComponent("recordings.json") }
+    static let defaultDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("verba")
+    private var files: FileManager { .default }
 
-    init() {
-        directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Verba")
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        load()
+    init(directory: URL) {
+        self.directory = directory
+        try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        reload()
+        recoverAudio()
     }
 
     func audioURL(_ recording: Recording) -> URL {
         directory.appendingPathComponent(recording.audioFile)
     }
 
-    func add(_ recording: Recording) {
-        recordings.insert(recording, at: 0)
-        save()
+    private func markdownURL(_ name: String) -> URL {
+        directory.appendingPathComponent(name + ".md")
     }
 
-    func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) {
+    /// Picks up edits made to the files by hand or by another app.
+    func reload() {
+        let names = (try? files.contentsOfDirectory(atPath: directory.path)) ?? []
+        var seen: Set<UUID> = []
+        recordings = names.filter { $0.hasSuffix(".md") }.sorted().compactMap { file -> Recording? in
+            guard let content = try? String(contentsOf: directory.appendingPathComponent(file), encoding: .utf8),
+                  let recording = Recording(markdown: content, name: String(file.dropLast(3))),
+                  seen.insert(recording.id).inserted else { return nil }
+            return recording
+        }
+        sort()
+    }
+
+    /// A free file name such as "2026-12-30 14.05.32" or "2026-12-30 14.05.32 Title".
+    func freeName(for date: Date, title: String = "", keeping current: String? = nil) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:").union(.newlines).union(.controlCharacters)
+        let clean = String(title.components(separatedBy: forbidden).joined(separator: " ").prefix(80))
+            .trimmingCharacters(in: .whitespaces)
+        let base = [Self.stamp.string(from: date), clean].filter { !$0.isEmpty }.joined(separator: " ")
+        var name = base
+        var n = 2
+        while name != current, ["md", "caf", "m4a"].contains(where: {
+            files.fileExists(atPath: directory.appendingPathComponent("\(name).\($0)").path)
+        }) {
+            name = "\(base) \(n)"
+            n += 1
+        }
+        return name
+    }
+
+    private static let stamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return formatter
+    }()
+
+    func add(_ recording: Recording) throws {
+        try write(recording)
+        recordings.append(recording)
+        sort()
+    }
+
+    func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
         guard let i = recordings.firstIndex(where: { $0.id == id }) else { return }
         change(&recordings[i])
-        save()
+        try write(recordings[i])
+    }
+
+    /// Sets the optional title and renames both files to match.
+    func rename(_ id: Recording.ID, title: String) throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let i = recordings.firstIndex(where: { $0.id == id }), recordings[i].title != title else { return }
+        var recording = recordings[i]
+        let old = recording.name
+        recording.title = title
+        recording.name = freeName(for: recording.date, title: title, keeping: old)
+        if recording.name != old {
+            let audio = audioURL(recording)
+            if files.fileExists(atPath: audio.path) {
+                let newAudio = "\(recording.name).\(audio.pathExtension)"
+                try files.moveItem(at: audio, to: directory.appendingPathComponent(newAudio))
+                recording.audioFile = newAudio
+            }
+            try files.moveItem(at: markdownURL(old), to: markdownURL(recording.name))
+        }
+        recordings[i] = recording
+        try write(recording)
     }
 
     func delete(_ recording: Recording) {
-        try? FileManager.default.removeItem(at: audioURL(recording))
+        if !recording.audioFile.isEmpty { try? files.removeItem(at: audioURL(recording)) }
+        try? files.removeItem(at: markdownURL(recording.name))
         recordings.removeAll { $0.id == recording.id }
-        save()
     }
 
-    private func load() {
-        if let data = try? Data(contentsOf: index) {
-            if let list = try? JSONDecoder().decode([Recording].self, from: data) {
-                recordings = list
-            } else {
-                // Keep an unreadable index aside instead of overwriting it.
-                try? FileManager.default.moveItem(at: index, to: directory.appendingPathComponent(
-                    "recordings-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
+    /// Takes the recordings to another folder. Everything is copied before any original is removed.
+    func move(to target: URL) throws {
+        guard target.standardizedFileURL != directory.standardizedFileURL else { return }
+        try files.createDirectory(at: target, withIntermediateDirectories: true)
+        try transfer(recordings, from: directory, to: target)
+        directory = target
+        reload()
+        recoverAudio()
+    }
+
+    private func transfer(_ list: [Recording], from source: URL, to target: URL) throws {
+        let previous = directory
+        directory = target
+        defer { directory = previous }
+        var copied: [URL] = []
+        var originals: [URL] = []
+        do {
+            for var recording in list {
+                let audio = source.appendingPathComponent(recording.audioFile)
+                let original = source.appendingPathComponent(recording.name + ".md")
+                recording.name = freeName(for: recording.date, title: recording.title)
+                if !recording.audioFile.isEmpty && files.fileExists(atPath: audio.path) {
+                    recording.audioFile = "\(recording.name).\(audio.pathExtension)"
+                    try files.copyItem(at: audio, to: audioURL(recording))
+                    copied.append(audioURL(recording))
+                    originals.append(audio)
+                }
+                try write(recording)
+                copied.append(markdownURL(recording.name))
+                originals.append(original)
             }
+        } catch {
+            copied.forEach { try? files.removeItem(at: $0) }
+            throw error
         }
-        // Audio left behind by a crash mid-recording shows up so it can be transcribed.
-        let known = Set(recordings.map(\.audioFile))
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in files where name.hasSuffix(".caf") && !known.contains(name) {
-            let url = directory.appendingPathComponent(name)
-            let date = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
-            recordings.append(Recording(date: date, duration: AudioFiles.duration(url) ?? 0, audioFile: name))
-        }
-        recordings.sort { $0.date > $1.date }
+        originals.forEach { try? files.removeItem(at: $0) }
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(recordings) else { return }
-        try? data.write(to: index, options: .atomic)
+    /// Versions before 0.2 kept a JSON index in Application Support.
+    func importLegacy(from old: URL) {
+        struct Legacy: Decodable {
+            var id: UUID
+            var date: Date
+            var duration: Double
+            var text: String
+            var language: String
+            var audioFile: String
+        }
+        let index = old.appendingPathComponent("recordings.json")
+        guard let data = try? Data(contentsOf: index),
+              let list = try? JSONDecoder().decode([Legacy].self, from: data) else { return }
+        let known = Set(recordings.map(\.id))
+        let pending = list.filter { !known.contains($0.id) }.map {
+            Recording(id: $0.id, date: $0.date, duration: $0.duration, text: $0.text,
+                      language: $0.language, audioFile: $0.audioFile, name: "")
+        }
+        do {
+            try transfer(pending, from: old, to: directory)
+            try files.moveItem(at: index, to: old.appendingPathComponent("recordings-imported.json"))
+            reload()
+        } catch {
+            // Left where it was; tried again at the next launch.
+        }
+    }
+
+    /// Audio left behind by a crash mid-recording shows up so it can be transcribed.
+    private func recoverAudio() {
+        let known = Set(recordings.map(\.audioFile))
+        let names = (try? files.contentsOfDirectory(atPath: directory.path)) ?? []
+        for file in names where file.hasSuffix(".caf") && !known.contains(file) {
+            let name = String(file.dropLast(4))
+            // Only files Verba named: the folder may hold other audio.
+            guard let date = Self.stamp.date(from: String(name.prefix(19))) else { continue }
+            let duration = AudioFiles.duration(directory.appendingPathComponent(file)) ?? 0
+            try? add(Recording(date: date, duration: duration, audioFile: file, name: name))
+        }
+    }
+
+    private func write(_ recording: Recording) throws {
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try recording.markdown.write(to: markdownURL(recording.name), atomically: true, encoding: .utf8)
+    }
+
+    private func sort() {
+        recordings.sort { $0.date > $1.date }
     }
 }

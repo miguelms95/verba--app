@@ -36,6 +36,21 @@ struct SettingsView: View {
                 ShortcutField(model: model, title: "Start or stop a long recording", action: .longRecording)
                 Button("Restore defaults", action: model.resetShortcuts)
             }
+            SwiftUI.Section("Storage") {
+                LabeledContent {
+                    Button("Show in Finder") { NSWorkspace.shared.open(model.store.directory) }
+                } label: {
+                    Text("Recordings folder")
+                    Text((model.store.directory.path as NSString).abbreviatingWithTildeInPath)
+                }
+                HStack {
+                    Button("Choose Folder…", action: chooseFolder)
+                    if model.store.directory.standardizedFileURL != RecordingStore.defaultDirectory.standardizedFileURL {
+                        Button("Use ~/verba") { model.setStorageFolder(RecordingStore.defaultDirectory) }
+                    }
+                }
+                .disabled(model.isBusy)
+            }
             SwiftUI.Section("Permissions") {
                 permission("Microphone", detail: "To hear you", granted: model.microphoneGranted) {
                     model.requestMicrophone()
@@ -50,6 +65,17 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .padding(.top, 20)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use Folder"
+        panel.message = "Your recordings will be moved to this folder."
+        panel.directoryURL = model.store.directory
+        if panel.runModal() == .OK, let url = panel.url { model.setStorageFolder(url) }
     }
 
     private func link(_ title: String, _ address: String) -> some View {
