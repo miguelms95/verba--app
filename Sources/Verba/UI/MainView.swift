@@ -99,6 +99,7 @@ struct MainView: View {
                         .foregroundStyle(.orange)
                 }
                 .buttonStyle(.plain)
+                .modifier(PointingHandCursor())
                 .padding(.horizontal, 8)
             }
         }

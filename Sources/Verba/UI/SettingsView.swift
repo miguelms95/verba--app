@@ -98,7 +98,7 @@ struct SettingsView: View {
     }
 }
 
-private struct PointingHandCursor: ViewModifier {
+struct PointingHandCursor: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             content.pointerStyle(.link)
