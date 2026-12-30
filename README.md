@@ -15,6 +15,10 @@
   <a href="https://github.com/miguelms95/verba--app/releases/latest"><b>Download the latest .dmg</b></a>
 </p>
 
+## Why "Verba"?
+
+*Verba* is Latin for "words" (the plural of *verbum*). It comes from the old saying *verba volant, scripta manent*: "spoken words fly away, written words remain". That is what the app does: it catches what you say and leaves it written.
+
 ## Features
 
 - **Dictate anywhere:** hold right ⌘, speak, release. The text is pasted where your cursor is.
