@@ -16,7 +16,6 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Text("Author")
                 link("miguelms.es", "https://miguelms.es")
-                link("@miguelms_es", "https://x.com/miguelms_es")
             }
         }
         .font(.system(size: 11))
