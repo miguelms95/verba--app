@@ -28,10 +28,10 @@ struct VerbaApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 900, height: 760)
         .commands {
-            ZoomCommands()
+            ZoomCommands(model: delegate.model)
             SettingsCommands(model: delegate.model)
             CommandGroup(after: .newItem) {
-                Button("Import Audio…") { delegate.model.chooseAudioToImport() }
+                Button(tr("Import Audio…")) { delegate.model.chooseAudioToImport() }
                     .keyboardShortcut("o", modifiers: .command)
             }
         }
@@ -48,12 +48,20 @@ private struct SettingsCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        let _ = model.appLanguage
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") {
+            Button(tr("Settings…")) {
                 model.section = .settings
                 openWindow(id: "main")
             }
             .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandGroup(replacing: .help) {
+            Button(tr("Verba Help")) {
+                model.section = .help
+                openWindow(id: "main")
+            }
+            .keyboardShortcut("0", modifiers: .command)
         }
     }
 }
@@ -63,30 +71,32 @@ private struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Open Verba") { open(.recordings) }
+        // Read so the menu is rebuilt when the language changes.
+        let _ = model.appLanguage
+        Button(tr("Open Verba")) { open(.recordings) }
             .keyboardShortcut("1", modifiers: .command)
-        Button("Settings…") { open(.settings) }
+        Button(tr("Settings…")) { open(.settings) }
             .keyboardShortcut(",", modifiers: .command)
         Divider()
         // Global shortcuts tell left from right ⌘, which a menu's own key column can't show.
         Button {} label: {
-            Text("Dictate at the Cursor")
-            Text("Hold \(model.shortcut(.dictation).label)")
+            Text(tr("Dictate at the Cursor"))
+            Text(tr("Hold %@", model.shortcut(.dictation).label))
         }
         .disabled(true)
         if case .locked = model.phase {
-            item("Stop Recording", model.shortcut(.longRecording).label) { model.stopLongRecording() }
-            item("Cancel Recording", model.cancelShortcutLabel) { model.cancelRecording() }
+            item(tr("Stop Recording"), model.shortcut(.longRecording).label) { model.stopLongRecording() }
+            item(tr("Cancel Recording"), model.cancelShortcutLabel) { model.cancelRecording() }
         } else {
-            item("Record a Meeting", model.shortcut(.longRecording).label) { model.toggleLongRecording() }
+            item(tr("Record a Meeting"), model.shortcut(.longRecording).label) { model.toggleLongRecording() }
         }
-        item("Paste Last Dictation", model.shortcut(.pasteLast).label) {
+        item(tr("Paste Last Dictation"), model.shortcut(.pasteLast).label) {
             // Lets the menu close first, so the keystroke reaches the app underneath.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { model.pasteLastDictation() }
         }
         .disabled(model.lastDictation == nil)
         Divider()
-        Button("Quit Verba") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button(tr("Quit Verba")) { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 
     private func item(_ title: String, _ shortcut: String, action: @escaping () -> Void) -> some View {

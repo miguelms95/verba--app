@@ -1,12 +1,30 @@
 import SwiftUI
 
 enum Section: String, CaseIterable, Identifiable {
-    case recordings = "Recordings"
-    case settings = "Settings"
+    case recordings, help, settings
     var id: String { rawValue }
-    var icon: String { self == .recordings ? "waveform" : "gearshape" }
+    var title: String {
+        switch self {
+        case .help: tr("Help")
+        case .recordings: tr("Recordings")
+        case .settings: tr("Settings")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .help: "questionmark.circle"
+        case .recordings: "waveform"
+        case .settings: "gearshape"
+        }
+    }
     /// Pressed with ⌘.
-    var key: Character { self == .recordings ? "1" : "," }
+    var key: Character {
+        switch self {
+        case .recordings: "1"
+        case .help: "0"
+        case .settings: ","
+        }
+    }
 }
 
 struct MainView: View {
@@ -22,10 +40,13 @@ struct MainView: View {
             Divider()
             Group {
                 switch model.section {
+                case .help: HelpView(model: model)
                 case .recordings: RecordingsView(model: model)
                 case .settings: SettingsView(model: model)
                 }
             }
+            // Rebuilt when the language changes, so every text is looked up again.
+            .id(model.appLanguage)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // A light tint keeps text readable over busy wallpapers.
             .background(Color(nsColor: .textBackgroundColor).opacity(0.45))
@@ -76,7 +97,7 @@ struct MainView: View {
                     Text("Verba")
                         .scaledFont(15, weight: .semibold)
                 }
-                Text("Talk, don't type. Offline.")
+                Text(tr("Talk, don't type. Offline."))
                     .scaledFont(10.5)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -88,7 +109,7 @@ struct MainView: View {
             Spacer()
             if let update = model.availableUpdate {
                 Link(destination: update.page) {
-                    Label("Version \(update.version) available", systemImage: "arrow.down.circle.fill")
+                    Label(tr("Version %@ available", update.version), systemImage: "arrow.down.circle.fill")
                         .scaledFont(11)
                 }
                 .modifier(PointingHandCursor())
@@ -97,7 +118,7 @@ struct MainView: View {
             }
             if !model.microphoneGranted || !model.accessibilityGranted {
                 Button { model.section = .settings } label: {
-                    Label("Permissions needed", systemImage: "exclamationmark.triangle.fill")
+                    Label(tr("Permissions needed"), systemImage: "exclamationmark.triangle.fill")
                         .scaledFont(11)
                         .foregroundStyle(.orange)
                 }
@@ -106,17 +127,20 @@ struct MainView: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
             }
+            row(.help)
             row(.settings)
         }
         .padding(.horizontal, 10)
         .padding(.top, 44)
         .padding(.bottom, 12)
         .frame(width: 180 * zoom)
+        .id(model.appLanguage)
     }
+
     private func row(_ item: Section) -> some View {
         Button { model.section = item } label: {
             HStack {
-                Label(item.rawValue, systemImage: item.icon)
+                Label(item.title, systemImage: item.icon)
                 Spacer()
                 if showsHints {
                     Text("⌘\(String(item.key))")

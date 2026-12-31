@@ -126,7 +126,7 @@ struct NotchView: View {
 
     /// Always the last two lines: older words scroll out of the top.
     private func liveText(_ metrics: NotchMetrics) -> some View {
-        Text(model.liveText.isEmpty ? "Listening…" : model.liveText)
+        Text(model.liveText.isEmpty ? tr("Listening…") : model.liveText)
             .font(.system(size: 12))
             .foregroundStyle(model.liveText.isEmpty ? .secondary : .primary)
             .multilineTextAlignment(.leading)
@@ -178,14 +178,14 @@ struct NotchView: View {
     @ViewBuilder private var trailing: some View {
         switch model.phase {
         case .idle:
-            Text("Transcribing").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(tr("Transcribing")).font(.system(size: 11)).foregroundStyle(.secondary)
         case .dictating:
             LevelMeter(model: model)
         case .locked:
             Button(action: model.stopLongRecording) {
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 1.5).fill(.white).frame(width: 8, height: 8)
-                    Text("Stop").font(.system(size: 12, weight: .semibold))
+                    Text(tr("Stop")).font(.system(size: 12, weight: .semibold))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

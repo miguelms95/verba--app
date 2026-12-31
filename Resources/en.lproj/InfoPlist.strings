@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "Verba records your voice to turn it into text. Audio never leaves your Mac.";
+NSAudioCaptureUsageDescription = "Verba records the call audio during meetings you choose to record. It never leaves your Mac.";

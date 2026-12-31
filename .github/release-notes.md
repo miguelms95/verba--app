@@ -2,6 +2,8 @@
 
 ## Features
 
+- **Help:** a short tour of the main features, shown on first launch.
+- **Three interface languages:** English, Spanish and French. It follows your system, or pick one in Settings. Speech is transcribed in Spanish and English.
 - **Dictate anywhere:** hold right ⌘, speak, release. The text is pasted where your cursor is.
 - **Meetings and notes:** press right ⌘ + ↓ and stop from the notch when you're done. Your microphone and the call audio are written down as "Me" and "Others"; if nobody else speaks, it's a plain note. Nothing is saved when no speech is recognized.
 - **Lives in the notch:** a recording indicator with timer and level meter, without stealing focus.
@@ -19,7 +21,7 @@
 | Start or stop a meeting | Right ⌘ + ↓ |
 | Recordings / Settings | ⌘1 / ⌘2 |
 | Delete the selected recording | ⌫ |
-| Zoom in / out / reset | ⌘+ / ⌘− / ⌘0 |
+| Zoom in / out / reset | ⌘+ / ⌘− / ⌥⌘0 |
 
 ## Install
 

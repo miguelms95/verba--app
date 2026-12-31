@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Text size of the main window: ⌘+, ⌘− and ⌘0.
+/// Text size of the main window: ⌘+, ⌘− and ⌥⌘0.
 enum Zoom {
     static let key = "zoom"
     static let range = 0.8...1.5
@@ -40,16 +40,18 @@ extension View {
 }
 
 struct ZoomCommands: Commands {
+    let model: AppModel
     @AppStorage(Zoom.key) private var zoom = 1.0
 
     var body: some Commands {
+        let _ = model.appLanguage
         CommandGroup(after: .toolbar) {
-            Button("Zoom In") { zoom = Zoom.step(zoom, by: 0.1) }
+            Button(tr("Zoom In")) { zoom = Zoom.step(zoom, by: 0.1) }
                 .keyboardShortcut("+", modifiers: .command)
-            Button("Zoom Out") { zoom = Zoom.step(zoom, by: -0.1) }
+            Button(tr("Zoom Out")) { zoom = Zoom.step(zoom, by: -0.1) }
                 .keyboardShortcut("-", modifiers: .command)
-            Button("Actual Size") { zoom = 1 }
-                .keyboardShortcut("0", modifiers: .command)
+            Button(tr("Actual Size")) { zoom = 1 }
+                .keyboardShortcut("0", modifiers: [.command, .option])
         }
     }
 }

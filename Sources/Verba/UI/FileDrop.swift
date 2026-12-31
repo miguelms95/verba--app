@@ -66,8 +66,8 @@ struct DropHighlight: View {
                     .font(.system(size: 54, weight: .medium))
                     .foregroundStyle(.red)
                     .symbolEffect(.variableColor.iterative)
-                Text("Drop to transcribe").font(.system(size: 22, weight: .semibold))
-                Text("Audio or video · stays on your Mac")
+                Text(tr("Drop to transcribe")).font(.system(size: 22, weight: .semibold))
+                Text(tr("Audio or video · stays on your Mac"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }

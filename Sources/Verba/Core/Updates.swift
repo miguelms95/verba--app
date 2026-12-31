@@ -20,7 +20,7 @@ enum Updates {
         let (_, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let page = response.url,
               page.deletingLastPathComponent().lastPathComponent == "tag" else {
-            throw TranscriberError(errorDescription: "GitHub did not answer")
+            throw TranscriberError(errorDescription: tr("GitHub did not answer"))
         }
         let version = String(page.lastPathComponent.drop { $0 == "v" })
         return isNewer(version, than: currentVersion) ? Release(version: version, page: page) : nil

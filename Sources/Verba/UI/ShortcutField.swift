@@ -15,7 +15,7 @@ struct ShortcutField: View {
 
     var body: some View {
         LabeledContent {
-            Button(recording ? "Press keys…" : model.shortcut(action).label) {
+            Button(recording ? tr("Press keys…") : model.shortcut(action).label) {
                 recording ? stop() : start()
             }
             .foregroundStyle(recording ? Color.accentColor : .primary)
@@ -24,7 +24,7 @@ struct ShortcutField: View {
             if let problem {
                 Text(problem).foregroundStyle(.orange)
             } else if recording {
-                Text("Esc to cancel")
+                Text(tr("Esc to cancel"))
             }
         }
         .onDisappear(perform: stop)

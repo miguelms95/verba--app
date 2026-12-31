@@ -24,14 +24,14 @@ struct Shortcut: Codable, Equatable {
         var name: String {
             switch self {
             case .function: "fn"
-            case .leftControl: "Left ⌃"
-            case .rightControl: "Right ⌃"
-            case .leftOption: "Left ⌥"
-            case .rightOption: "Right ⌥"
-            case .leftShift: "Left ⇧"
-            case .rightShift: "Right ⇧"
-            case .leftCommand: "Left ⌘"
-            case .rightCommand: "Right ⌘"
+            case .leftControl: tr("Left ⌃")
+            case .rightControl: tr("Right ⌃")
+            case .leftOption: tr("Left ⌥")
+            case .rightOption: tr("Right ⌥")
+            case .leftShift: tr("Left ⇧")
+            case .rightShift: tr("Right ⇧")
+            case .leftCommand: tr("Left ⌘")
+            case .rightCommand: tr("Right ⌘")
             }
         }
     }
@@ -42,7 +42,7 @@ struct Shortcut: Codable, Equatable {
 
     var label: String {
         var parts = Modifier.allCases.filter { modifiers & $0.rawValue != 0 }.map(\.name)
-        if key != nil { parts.append(keyLabel) }
+        if key != nil { parts.append(tr(keyLabel)) }
         return parts.joined(separator: " + ")
     }
 

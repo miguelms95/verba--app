@@ -30,17 +30,17 @@ struct RecordingsView: View {
 
     var body: some View {
         content
-            .confirmationDialog(pendingDelete.count > 1 ? "Delete \(pendingDelete.count) recordings and their audio?"
-                                    : "Delete this recording and its audio?",
+            .confirmationDialog(pendingDelete.count > 1 ? tr("Delete %d recordings and their audio?", pendingDelete.count)
+                                    : tr("Delete this recording and its audio?"),
                                 isPresented: Binding(get: { !pendingDelete.isEmpty },
                                                      set: { if !$0 { pendingDelete = [] } }),
                                 presenting: pendingDelete) { recordings in
-                Button("Delete", role: .destructive) { delete(recordings) }
+                Button(tr("Delete"), role: .destructive) { delete(recordings) }
             } message: { recordings in
                 if let recording = recordings.first, recordings.count == 1 {
-                    Text("“\(recording.displayTitle)” · \(recording.date.formatted(date: .abbreviated, time: .shortened))")
+                    Text("“\(recording.displayTitle)” · \(recording.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale)))")
                 } else {
-                    Text("This can't be undone.")
+                    Text(tr("This can't be undone."))
                 }
             }
             .onAppear(perform: watchDeleteKey)
@@ -116,12 +116,14 @@ struct RecordingsView: View {
     @ViewBuilder private var content: some View {
         if model.store.recordings.isEmpty {
             ContentUnavailableView {
-                Label("No recordings yet", systemImage: "waveform")
+                Label(tr("No recordings yet"), systemImage: "waveform")
             } description: {
-                Text("Press \(model.longRecordingShortcut.label) to record a meeting or a note.\nHold \(model.dictationShortcut.label) to dictate where your cursor is.")
+                Text(tr("Press %@ to record a meeting or a note.\nHold %@ to dictate where your cursor is.",
+                        model.longRecordingShortcut.label, model.dictationShortcut.label))
             } actions: {
-                Button("Import Audio…", action: model.chooseAudioToImport)
-                Button("Record a Meeting", action: model.toggleLongRecording)
+                Button(tr("Import Audio…"), action: model.chooseAudioToImport)
+                Button(tr("Record a Meeting"), action: model.toggleLongRecording)
+                FormatsButton()
             }
         } else {
             HStack(spacing: 0) {
@@ -136,20 +138,21 @@ struct RecordingsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search", text: $search).textFieldStyle(.plain)
+                TextField(tr("Search"), text: $search).textFieldStyle(.plain)
                 if AppModel.canRecordMeetings {
                     Button(action: model.toggleLongRecording) {
                         Image(systemName: "person.2.wave.2").contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .disabled(model.phase != .idle)
-                    .tooltip("Record a meeting")
+                    .tooltip(tr("Record a meeting"))
                 }
                 Button(action: model.chooseAudioToImport) {
                     Image(systemName: "square.and.arrow.down").contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .tooltip("Import audio  ⌘O")
+                .tooltip(tr("Import audio  ⌘O"))
+                FormatsButton()
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
@@ -185,9 +188,9 @@ struct RecordingsView: View {
         let highlighted = marked.isEmpty ? selected?.id == recording.id : marked.contains(recording.id)
         return Button { click(recording) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.transcribing.contains(recording.id) ? "Transcribing…" : shown.displayTitle)
+                Text(model.transcribing.contains(recording.id) ? tr("Transcribing…") : shown.displayTitle)
                     .lineLimit(1)
-                Text("\(recording.date.formatted(date: .omitted, time: .shortened)) · \(formatDuration(recording.duration))")
+                Text("\(recording.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: L10n.locale))) · \(formatDuration(recording.duration))")
                     .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
@@ -201,11 +204,11 @@ struct RecordingsView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if marked.contains(recording.id) {
-                Button("Copy text") { Paster.copy(markedRecordings.map(\.text).joined(separator: "\n\n")) }
-                Button("Delete \(marked.count) Recordings…", role: .destructive) { askToDelete(markedRecordings) }
+                Button(tr("Copy text")) { Paster.copy(markedRecordings.map(\.text).joined(separator: "\n\n")) }
+                Button(tr("Delete %d Recordings…", marked.count), role: .destructive) { askToDelete(markedRecordings) }
             } else {
-                Button("Copy text") { Paster.copy(recording.text) }
-                Button("Delete…", role: .destructive) { askToDelete([recording]) }
+                Button(tr("Copy text")) { Paster.copy(recording.text) }
+                Button(tr("Delete…"), role: .destructive) { askToDelete([recording]) }
             }
         }
     }
@@ -213,9 +216,9 @@ struct RecordingsView: View {
     @ViewBuilder private var detail: some View {
         if !marked.isEmpty {
             ContentUnavailableView {
-                Label("\(marked.count) recordings selected", systemImage: "checklist")
+                Label(tr("%d recordings selected", marked.count), systemImage: "checklist")
             } actions: {
-                Button("Delete…", role: .destructive) { askToDelete(markedRecordings) }
+                Button(tr("Delete…"), role: .destructive) { askToDelete(markedRecordings) }
             }
         } else if let selected {
             RecordingDetail(model: model, recording: selected,
@@ -231,14 +234,14 @@ struct RecordingsView: View {
                             onDelete: { askToDelete([selected]) })
                 .id(selected.id)
         } else {
-            Text("No matches").foregroundStyle(.secondary)
+            Text(tr("No matches")).foregroundStyle(.secondary)
         }
     }
 
     private func dayTitle(_ day: Date) -> String {
-        if Calendar.current.isDateInToday(day) { return "Today" }
-        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.day().month(.wide).year())
+        if Calendar.current.isDateInToday(day) { return tr("Today") }
+        if Calendar.current.isDateInYesterday(day) { return tr("Yesterday") }
+        return day.formatted(.dateTime.day().month(.wide).year().locale(L10n.locale))
     }
 }
 
@@ -266,16 +269,16 @@ private struct RecordingDetail: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("\(recording.date.formatted(date: .abbreviated, time: .shortened)) · \(formatDuration(recording.duration))\(recording.language.isEmpty ? "" : " · " + recording.language.uppercased())")
+                Text("\(recording.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale))) · \(formatDuration(recording.duration))\(recording.language.isEmpty ? "" : " · " + recording.language.uppercased())")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     // Shrinks rather than cutting off when zoomed in.
                     .minimumScaleFactor(0.7)
                 Spacer()
-                iconButton(playing ? "pause" : "play", help: playing ? "Pause" : "Play audio", action: togglePlay)
-                iconButton("doc.on.doc", help: "Copy text") { Paster.copy(draft) }
+                iconButton(playing ? "pause" : "play", help: playing ? tr("Pause") : tr("Play audio"), action: togglePlay)
+                iconButton("doc.on.doc", help: tr("Copy text")) { Paster.copy(draft) }
                 Menu {
-                    Button("Auto-detect") { transcribeAgain(.auto) }
+                    Button(tr("Auto-detect")) { transcribeAgain(.auto) }
                     Button("Español") { transcribeAgain(.es) }
                     Button("English") { transcribeAgain(.en) }
                 } label: {
@@ -284,15 +287,15 @@ private struct RecordingDetail: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Transcribe again")
+                .help(tr("Transcribe again"))
                 .disabled(busy)
-                iconButton("trash", help: "Delete (⌫)", action: onDelete)
+                iconButton("trash", help: tr("Delete (⌫)"), action: onDelete)
                     .disabled(busy)
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
             Divider()
-            TextField("Add a title", text: $title)
+            TextField(tr("Add a title"), text: $title)
                 .textFieldStyle(.plain)
                 .scaledFont(18, weight: .semibold)
                 .focused($titleFocused)
@@ -301,7 +304,7 @@ private struct RecordingDetail: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
             if busy {
-                ProgressView("Transcribing…").controlSize(.small)
+                ProgressView(tr("Transcribing…")).controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 editor
@@ -370,7 +373,7 @@ private struct RecordingDetail: View {
             .scrollContentBackground(.hidden)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty {
-                    Text("No transcript. Type here, or use ↻ to transcribe.")
+                    Text(tr("No transcript. Type here, or use ↻ to transcribe."))
                         .scaledFont(14)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)

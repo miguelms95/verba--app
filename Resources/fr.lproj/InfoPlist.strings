@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "Verba enregistre votre voix pour la transformer en texte. L’audio reste sur votre Mac.";
+NSAudioCaptureUsageDescription = "Verba enregistre l’audio de l’appel pendant les réunions que vous choisissez d’enregistrer. Il reste sur votre Mac.";

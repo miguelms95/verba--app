@@ -29,7 +29,7 @@ final class SystemAudioTap: @unchecked Sendable {
             try check(AudioObjectGetPropertyData(tap, &address, 0, nil, &size, &asbd))
             guard let inputFormat = AVAudioFormat(streamDescription: &asbd),
                   let converter = AVAudioConverter(from: inputFormat, to: AudioRecorder.format) else {
-                throw TranscriberError(errorDescription: "Unsupported call audio format")
+                throw TranscriberError(errorDescription: tr("Unsupported call audio format"))
             }
 
             // A private device that only carries the tap, so changing headphones doesn't matter.
@@ -120,7 +120,7 @@ final class SystemAudioTap: @unchecked Sendable {
 
     private func check(_ status: OSStatus) throws {
         if status != noErr {
-            throw TranscriberError(errorDescription: "Could not record call audio (\(status))")
+            throw TranscriberError(errorDescription: tr("Could not record call audio (%d)", status))
         }
     }
 }

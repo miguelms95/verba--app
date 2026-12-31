@@ -6,7 +6,7 @@ enum AudioFiles {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
         guard format.sampleRate == 16_000, format.channelCount == 1 else {
-            throw TranscriberError(errorDescription: "Expected 16 kHz mono audio")
+            throw TranscriberError(errorDescription: tr("Expected 16 kHz mono audio"))
         }
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000 * 10)!
         return {
@@ -27,7 +27,7 @@ enum AudioFiles {
         let asset = AVURLAsset(url: source)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         guard !tracks.isEmpty else {
-            throw TranscriberError(errorDescription: "No audio in \(source.lastPathComponent)")
+            throw TranscriberError(errorDescription: tr("No audio in %@", source.lastPathComponent))
         }
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [
@@ -37,7 +37,7 @@ enum AudioFiles {
         ])
         reader.add(output)
         guard reader.startReading() else {
-            throw reader.error ?? TranscriberError(errorDescription: "Could not read the audio")
+            throw reader.error ?? TranscriberError(errorDescription: tr("Could not read the audio"))
         }
         do {
             let file = try AVAudioFile(forWriting: target, settings: [
@@ -52,7 +52,7 @@ enum AudioFiles {
                 buffer.frameLength = buffer.frameCapacity
                 let status = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 4,
                                                         destination: buffer.floatChannelData![0])
-                guard status == noErr else { throw TranscriberError(errorDescription: "Could not read the audio") }
+                guard status == noErr else { throw TranscriberError(errorDescription: tr("Could not read the audio")) }
                 try file.write(from: buffer)
             }
             if reader.status == .failed { throw reader.error! }

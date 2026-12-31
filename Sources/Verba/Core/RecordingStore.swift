@@ -20,7 +20,7 @@ struct Recording: Identifiable, Hashable {
     var displayTitle: String {
         if !title.isEmpty { return title }
         let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return first.isEmpty ? "No transcript" : first
+        return first.isEmpty ? tr("No transcript") : first
     }
 
     // MARK: Markdown

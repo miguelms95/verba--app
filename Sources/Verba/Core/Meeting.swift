@@ -30,9 +30,9 @@ enum Meeting {
     }
 
     static func transcript(me: [Transcript.Word], others: [Transcript.Word]) -> String {
-        let theirs = turns(others, speaker: "Others")
+        let theirs = turns(others, speaker: tr("Others"))
         // Without headphones the microphone also hears the call: drop what is just an echo.
-        let mine = turns(me, speaker: "Me").filter { turn in
+        let mine = turns(me, speaker: tr("Me")).filter { turn in
             let heard = theirs.filter { $0.start < turn.end + 1.5 && $0.end > turn.start - 1.5 }
                 .reduce(into: Set<String>()) { $0.formUnion(tokens($1.text)) }
             let said = tokens(turn.text)

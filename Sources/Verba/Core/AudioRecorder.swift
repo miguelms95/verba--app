@@ -62,7 +62,7 @@ final class AudioRecorder: @unchecked Sendable {
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
               let converter = AVAudioConverter(from: inputFormat, to: Self.format) else {
-            throw TranscriberError(errorDescription: "No microphone available")
+            throw TranscriberError(errorDescription: tr("No microphone available"))
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
             self?.append(buffer, converter: converter)

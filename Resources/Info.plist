@@ -4,6 +4,9 @@
 <dict>
     <key>CFBundleExecutable</key><string>Verba</string>
     <key>CFBundleIdentifier</key><string>com.verba.app</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>en</string><string>es</string><string>fr</string></array>
     <key>CFBundleName</key><string>Verba</string>
     <key>CFBundleDisplayName</key><string>Verba</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -22,6 +22,12 @@ final class AppModel {
     let store: RecordingStore
     /// The words so far, while recording.
     private(set) var liveText = ""
+    var appLanguage: AppLanguage {
+        didSet {
+            L10n.use(appLanguage)
+            updateStatus = ""
+        }
+    }
     var theme: Theme {
         didSet {
             UserDefaults.standard.set(theme.rawValue, forKey: "theme")
@@ -59,7 +65,8 @@ final class AppModel {
     }
 
     /// The page shown in the main window.
-    var section = Section.recordings
+    /// The first launch opens on Help, later ones on the recordings.
+    var section = UserDefaults.standard.bool(forKey: "seenWelcome") ? Section.recordings : .help
     private(set) var pasteLastShortcut = AppModel.saved(.pasteLast)
     private(set) var dictationShortcut = AppModel.saved(.dictation)
     private(set) var longRecordingShortcut = AppModel.saved(.longRecording)
@@ -99,6 +106,7 @@ final class AppModel {
         let transcriber = Transcriber()
         self.transcriber = transcriber
         live = LiveTranscriber(transcriber: transcriber)
+        appLanguage = L10n.saved
         theme = UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .system
         showsLiveText = UserDefaults.standard.object(forKey: "liveText") as? Bool ?? true
         checksForUpdates = UserDefaults.standard.object(forKey: "checksForUpdates") as? Bool ?? true
@@ -108,6 +116,7 @@ final class AppModel {
 
     func start() {
         theme.apply()
+        UserDefaults.standard.set(true, forKey: "seenWelcome")
         notch = NotchController(model: self)
         transcriber.warmUp()
         hotkeys.dictation = dictationShortcut
@@ -160,14 +169,14 @@ final class AppModel {
 
     /// Returns why the shortcut was rejected, or nil once saved.
     func setShortcut(_ shortcut: Shortcut, for action: ShortcutAction) -> String? {
-        if action != .dictation && shortcut.key == nil { return "Add a key, such as ↓" }
-        if !shortcut.isUsable { return "Include ⌘, ⌥, ⌃ or fn" }
-        if shortcut.key == 53 { return "Esc is used to cancel" }
+        if action != .dictation && shortcut.key == nil { return tr("Add a key, such as ↓") }
+        if !shortcut.isUsable { return tr("Include ⌘, ⌥, ⌃ or fn") }
+        if shortcut.key == 53 { return tr("Esc is used to cancel") }
         let taken = ShortcutAction.allCases.filter { $0 != action }.contains {
             let other = self.shortcut($0)
             return shortcut.key == other.key && shortcut.modifiers == other.modifiers
         }
-        if taken { return "Already in use" }
+        if taken { return tr("Already in use") }
         assign(shortcut, to: action)
         UserDefaults.standard.set(try? JSONEncoder().encode(shortcut), forKey: "shortcut.\(action.rawValue)")
         return nil
@@ -210,13 +219,13 @@ final class AppModel {
     // MARK: Updates
 
     func checkForUpdates() {
-        updateStatus = "Checking…"
+        updateStatus = tr("Checking…")
         Task {
             do {
                 availableUpdate = try await Updates.newerRelease()
-                updateStatus = availableUpdate == nil ? "You're up to date" : ""
+                updateStatus = availableUpdate == nil ? tr("You're up to date") : ""
             } catch {
-                updateStatus = "Could not check: \(error.localizedDescription)"
+                updateStatus = tr("Could not check: %@", error.localizedDescription)
             }
         }
     }
@@ -250,7 +259,7 @@ final class AppModel {
     // MARK: Paste again and cancel
 
     func pasteLastDictation() {
-        guard let lastDictation else { return show("No dictation yet") }
+        guard let lastDictation else { return show(tr("No dictation yet")) }
         Paster.paste(lastDictation)
     }
 
@@ -270,7 +279,7 @@ final class AppModel {
             // To the Trash, not deleted: a long recording may be hard to repeat.
             if let file = pendingFile { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
             pendingFile = nil
-            show("Discarded. Audio is in Trash")
+            show(tr("Discarded. Audio is in Trash"))
         }
     }
 
@@ -309,7 +318,7 @@ final class AppModel {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio, .movie]
         panel.allowsMultipleSelection = true
-        panel.prompt = "Import"
+        panel.prompt = tr("Import")
         if panel.runModal() == .OK { importAudio(panel.urls) }
     }
 
@@ -324,7 +333,7 @@ final class AppModel {
             try store.move(to: url)
             UserDefaults.standard.set(url.path, forKey: "storageFolder")
         } catch {
-            show("Could not move recordings: \(error.localizedDescription)")
+            show(tr("Could not move recordings: %@", error.localizedDescription))
         }
     }
 
@@ -371,7 +380,7 @@ final class AppModel {
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                show("Could not change login item: \(error.localizedDescription)")
+                show(tr("Could not change login item: %@", error.localizedDescription))
             }
         }
     }
@@ -507,7 +516,7 @@ final class AppModel {
                 if discardIfEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let empty = store.recordings.first(where: { $0.id == id }) {
                     store.discard(empty)
-                    show("No speech. Nothing saved")
+                    show(tr("No speech. Nothing saved"))
                     transcribing.remove(id)
                     processing -= 1
                     notch?.update()
@@ -543,7 +552,7 @@ final class AppModel {
 
     private func startRecorder() -> Bool {
         guard microphoneGranted else {
-            show("Verba needs microphone access")
+            show(tr("Verba needs microphone access"))
             requestMicrophone()
             return false
         }

@@ -6,7 +6,7 @@ enum LanguageChoice: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .auto: "Auto-detect"
+        case .auto: tr("Auto-detect")
         case .es: "Español"
         case .en: "English"
         }
@@ -73,7 +73,7 @@ final class Transcriber: @unchecked Sendable {
         var err = [CChar](repeating: 0, count: 512)
 
         guard let m = tinyasr_load_file(path("en-es-it-pt.tzf"), path("silero_vad.onnx"), &err, err.count) else {
-            throw TranscriberError(errorDescription: "Could not load the speech model: \(String(cString: err))")
+            throw TranscriberError(errorDescription: tr("Could not load the speech model: %@", String(cString: err)))
         }
         _ = tinyasr_set_para_file(m, path("tinypar.tpar"), &err, err.count)
 

@@ -16,6 +16,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp vendor/models/* "$APP/Contents/Resources/Models/"
 cp vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
 cp Resources/THIRD-PARTY-NOTICES.txt "$APP/Contents/Resources/"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 
 if [ ! -f build/AppIcon.icns ]; then
   swift scripts/make-icon.swift build/AppIcon.iconset
