@@ -293,13 +293,15 @@ private struct RecordingDetail: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(tr("Transcribe again"))
                 .disabled(busy)
+                .tooltip(tr("Transcribe again"))
                 iconButton("trash", help: tr("Delete (⌫)"), action: onDelete)
                     .disabled(busy)
             }
             .padding(.horizontal, 16)
             .frame(height: 44)
+            // Tooltips hang below this bar, over the text.
+            .zIndex(1)
             Divider()
             TextField(tr("Add a title"), text: $title)
                 .textFieldStyle(.plain)
@@ -451,6 +453,6 @@ private struct RecordingDetail: View {
             Image(systemName: icon).frame(width: 26, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .help(help)
+        .tooltip(help)
     }
 }

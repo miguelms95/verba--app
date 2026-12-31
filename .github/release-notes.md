@@ -10,6 +10,10 @@
 - **Languages:** the app is now in English, Spanish and French. Speech is still transcribed in Spanish and English.
 - **Supported formats:** a "?" lists the audio and video files you can import.
 
+### Fixes
+
+- Tooltips now show on the recording and player buttons.
+
 ### Changes
 
 - Help opens with ⌘0, so resetting the text zoom moves to ⌥⌘0.

@@ -125,6 +125,7 @@ struct PlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(playback.isPlaying ? tr("Pause") : tr("Play audio"))
+            .tooltip(playback.isPlaying ? tr("Pause") : tr("Play audio"), above: true)
             skip("goforward.10", 10, tr("Forward 10 seconds"))
             time(playback.time)
             Waveform(playback: playback)
@@ -140,7 +141,7 @@ struct PlayerBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(tr("Playback speed"))
+            .tooltip(tr("Playback speed"), above: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -162,7 +163,7 @@ struct PlayerBar: View {
             Image(systemName: icon).font(.system(size: 15)).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .help(help)
+        .tooltip(help, above: true)
     }
 }
 
