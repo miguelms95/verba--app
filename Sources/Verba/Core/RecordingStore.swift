@@ -9,6 +9,7 @@ struct Recording: Identifiable, Hashable {
     var title = ""
     var text = ""
     var language = ""
+    var tags: [String] = []
     var audioFile: String
     /// Meetings only: the other people, recorded from the Mac's audio output.
     var callAudioFile = ""
@@ -34,6 +35,7 @@ struct Recording: Identifiable, Hashable {
         ]
         if !language.isEmpty { lines.append("language: \(language)") }
         if !title.isEmpty { lines.append("title: \(Self.quote(title))") }
+        if !tags.isEmpty { lines.append("tags: [\(tags.map(Self.quote).joined(separator: ", "))]") }
         lines.append("audio: \(Self.quote(audioFile))")
         if !callAudioFile.isEmpty { lines.append("call_audio: \(Self.quote(callAudioFile))") }
         lines += extra
@@ -47,7 +49,22 @@ struct Recording: Identifiable, Hashable {
         guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
         var fields: [String: String] = [:]
         var extra: [String] = []
+        var tags: [String] = []
+        /// Inside a `tags:` block list, as Obsidian writes it.
+        var listing = false
         for line in lines[1..<end] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if listing && trimmed.hasPrefix("- ") {
+                tags.append(Self.unquote(String(trimmed.dropFirst(2))))
+                continue
+            }
+            listing = false
+            if line.hasPrefix("tags:") {
+                let value = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                listing = value.isEmpty
+                tags = Self.list(value)
+                continue
+            }
             let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
             if parts.count == 2, ["verba", "date", "duration", "language", "title", "audio", "call_audio"].contains(parts[0]) {
                 fields[parts[0]] = Self.unquote(parts[1].trimmingCharacters(in: .whitespaces))
@@ -59,6 +76,7 @@ struct Recording: Identifiable, Hashable {
         self.id = id
         self.name = name
         self.extra = extra
+        self.tags = Self.cleaned(tags)
         date = fields["date"].flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
         duration = fields["duration"].flatMap(Double.init) ?? 0
         language = fields["language"] ?? ""
@@ -78,6 +96,24 @@ struct Recording: Identifiable, Hashable {
         self.language = language
         self.audioFile = audioFile
         self.name = name
+    }
+
+    /// Without `#`, blanks or repeats that only differ in case.
+    static func cleaned(_ tags: [String]) -> [String] {
+        var seen: Set<String> = []
+        return tags.compactMap { tag in
+            let tag = tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ").union(.whitespacesAndNewlines))
+            return !tag.isEmpty && seen.insert(tag.lowercased()).inserted ? tag : nil
+        }
+    }
+
+    /// `["a", "b"]`, `[a, b]` or `a, b`.
+    private static func list(_ value: String) -> [String] {
+        if let data = value.data(using: .utf8), let list = try? JSONDecoder().decode([String].self, from: data) {
+            return list
+        }
+        return value.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).split(separator: ",")
+            .map { unquote($0.trimmingCharacters(in: CharacterSet(charactersIn: " '"))) }
     }
 
     private static func dateFormat(_ date: Date) -> String {
@@ -185,6 +221,11 @@ final class RecordingStore {
         guard let i = recordings.firstIndex(where: { $0.id == id }) else { return }
         change(&recordings[i])
         try write(recordings[i])
+    }
+
+    /// Every tag in use, alphabetically.
+    var allTags: [String] {
+        Recording.cleaned(recordings.flatMap(\.tags)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// Sets the optional title and renames both files to match.

@@ -64,6 +64,11 @@ final class AppModel {
         didSet { UserDefaults.standard.set(vocabulary, forKey: "vocabulary") }
     }
 
+    /// "heard => written", one per line.
+    var replacements: String {
+        didSet { UserDefaults.standard.set(replacements, forKey: "replacements") }
+    }
+
     /// The page shown in the main window.
     /// The first launch opens on Help, later ones on the recordings.
     var section = UserDefaults.standard.bool(forKey: "seenWelcome") ? Section.recordings : .help
@@ -110,6 +115,7 @@ final class AppModel {
         theme = UserDefaults.standard.string(forKey: "theme").flatMap(Theme.init) ?? .system
         showsLiveText = UserDefaults.standard.object(forKey: "liveText") as? Bool ?? true
         checksForUpdates = UserDefaults.standard.object(forKey: "checksForUpdates") as? Bool ?? true
+        replacements = UserDefaults.standard.string(forKey: "replacements") ?? ""
         vocabulary = UserDefaults.standard.string(forKey: "vocabulary") ?? ""
         language = LanguageChoice(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .auto
     }
@@ -411,9 +417,10 @@ final class AppModel {
             do {
                 let result = try await transcriber.transcribe(samples: audio.samples, language: choice,
                                                               vocabulary: terms)
-                if !result.text.isEmpty {
-                    lastDictation = result.text
-                    Paster.paste(result.text)
+                let text = Replacements(replacements).apply(result.text)
+                if !text.isEmpty {
+                    lastDictation = text
+                    Paster.paste(text)
                 }
             } catch {
                 show(error.localizedDescription)
@@ -512,9 +519,12 @@ final class AppModel {
                         callURL = nil
                     } else {
                         sentences = Meeting.sentences(me: result.words, others: call.words)
-                        text = Meeting.transcript(sentences)
                     }
                 }
+                let rules = Replacements(replacements)
+                for i in sentences.indices { sentences[i].text = rules.apply(sentences[i].text) }
+                // A meeting is rebuilt from its sentences, so rules never touch the speaker labels.
+                text = callURL == nil ? rules.apply(text) : Meeting.transcript(sentences)
                 if discardIfEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let empty = store.recordings.first(where: { $0.id == id }) {
                     store.discard(empty)
@@ -546,6 +556,40 @@ final class AppModel {
         }
     }
 
+    func addTag(_ tag: String, to ids: Set<Recording.ID>) {
+        // Commas separate several; a tag already in use keeps its spelling.
+        let new = tag.split(separator: ",").map(String.init)
+        let known = store.allTags
+        changeTags(ids) { tags in
+            tags + Recording.cleaned(new).map { name in
+                known.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name
+            }
+        }
+    }
+
+    func removeTag(_ tag: String, from ids: Set<Recording.ID>) {
+        changeTags(ids) { $0.filter { $0.caseInsensitiveCompare(tag) != .orderedSame } }
+    }
+
+    private func changeTags(_ ids: Set<Recording.ID>, _ change: ([String]) -> [String]) {
+        for id in ids where !transcribing.contains(id) {
+            do { try store.update(id) { $0.tags = Recording.cleaned(change($0.tags)) } }
+            catch { show(error.localizedDescription) }
+        }
+    }
+
+    func exportSubtitles(_ recording: Recording) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .plainText]
+        panel.nameFieldStringValue = recording.name + ".srt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Subtitles.srt(store.sentences(recording)).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            show(error.localizedDescription)
+        }
+    }
+
     func delete(_ recording: Recording) {
         guard !transcribing.contains(recording.id) else { return }
         store.delete(recording)
@@ -563,9 +607,10 @@ final class AppModel {
         message = nil
         liveText = ""
         if showsLiveText {
+            let rules = Replacements(replacements)
             live.start(language: language, vocabulary: vocabulary) { [weak self] text in
                 MainActor.assumeIsolated {
-                    if self?.phase != .idle { self?.liveText = text }
+                    if self?.phase != .idle { self?.liveText = rules.apply(text) }
                 }
             }
             recorder.onSamples = { [live] in live.feed($0) }

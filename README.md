@@ -21,6 +21,9 @@
 
 ## Features
 
+- **Tags:** label recordings, filter by tag, and tag several at once. Saved in the Markdown file.
+- **Replacements:** rules like `Shavon => Siobhan` fix words the model gets wrong.
+- **Subtitles:** export any transcribed recording as `.srt`.
 - **Player:** waveform, speed control and ±10 s skips. Switch to Sentences and click one to hear it.
 - **Help:** a short tour of the main features, shown on first launch.
 - **Three interface languages:** English, Spanish and French. It follows your system, or pick one in Settings. Speech is transcribed in Spanish and English.

@@ -148,3 +148,11 @@
 "Video (only the sound is used)" = "Vidéo (seul le son est utilisé)";
 "MKV, WebM and WMA don't work." = "MKV, WebM et WMA ne fonctionnent pas.";
 "Return" = "Retour";
+"Why “Verba”? It's Latin for words." = "Pourquoi « Verba » ? En latin, cela signifie « mots ».";
+"Spoken words fly away, written ones remain." = "Les paroles s’envolent, les écrits restent.";
+"Verba catches yours before they go." = "Verba attrape les vôtres avant qu’elles ne s’envolent.";
+"Remove tag %@" = "Retirer l’étiquette %@";
+"Add tag" = "Ajouter une étiquette";
+"Replacements" = "Remplacements";
+"One per line: heard => written. Whole words, ignoring capitals. Applies from the next transcription." = "Un par ligne : entendu => écrit. Mots entiers, sans tenir compte des majuscules. Appliqué à partir de la prochaine transcription.";
+"Export subtitles (.srt)" = "Exporter les sous-titres (.srt)";

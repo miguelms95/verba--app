@@ -8,7 +8,7 @@ struct HelpView: View {
     @State private var index = 0
     @State private var forward = true
 
-    private struct Slide {
+    struct Slide {
         var icon: String
         var title: String
         var text: String
@@ -17,10 +17,14 @@ struct HelpView: View {
         /// Shows a small copy of the notch as it looks while recording.
         var notch = false
         var formats = false
+        /// The story of the name, laid out like on the website.
+        var motto = false
     }
 
     private var slides: [Slide] {
         [
+            Slide(icon: "quote.opening", title: tr("Why “Verba”? It's Latin for words."),
+                  text: tr("Spoken words fly away, written ones remain."), motto: true),
             Slide(icon: "text.cursor", title: tr("Dictate anywhere"),
                   text: tr("Hold the keys, speak, and let go. The text is pasted where your cursor is."),
                   keys: [model.dictationShortcut.label], notch: true),
@@ -48,7 +52,9 @@ struct HelpView: View {
                 .scaledFont(13, weight: .medium)
                 .foregroundStyle(.secondary)
             ZStack {
-                card(slides[index])
+                Group {
+                    if slides[index].motto { Motto(slide: slides[index]) } else { card(slides[index]) }
+                }
                     .id(index)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
@@ -142,12 +148,56 @@ struct HelpView: View {
         }
         .buttonStyle(.borderless)
         .keyboardShortcut(key, modifiers: [])
-        .disabled(!(0..<5).contains(index + step))
+        .disabled(!slides.indices.contains(index + step))
     }
 
     private func go(to target: Int) {
-        guard (0..<5).contains(target), target != index else { return }
+        guard slides.indices.contains(target), target != index else { return }
         forward = target > index
         withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { index = target }
     }
+}
+
+private struct Motto: View {
+    let slide: HelpView.Slide
+    @Environment(\.zoom) private var zoom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The spoken words drift away; the written ones get underlined and stay.
+    @State private var settled = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text(slide.title).scaledFont(15).foregroundStyle(.secondary)
+            VStack(spacing: 2) {
+                HStack(spacing: 0) {
+                    ForEach(Array("Verba volant,".enumerated()), id: \.offset) { i, letter in
+                        Text(String(letter))
+                            .offset(y: drifting ? -CGFloat(3 + (i * 37) % 12) : 0)
+                            .rotationEffect(.degrees(drifting ? Double((i * 53) % 18) - 9 : 0))
+                            .opacity(drifting ? 0.55 : 1)
+                            .animation(.easeOut(duration: 1.4).delay(0.5 + Double(i) * 0.05), value: settled)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                Text("scripta manent.")
+                    .overlay(alignment: .bottomLeading) {
+                        Capsule().fill(.red).frame(height: 3)
+                            .scaleEffect(x: settled || reduceMotion ? 1 : 0, anchor: .leading)
+                            .animation(.easeInOut(duration: 0.8).delay(1.3), value: settled)
+                    }
+            }
+            .font(.system(size: 46 * zoom, weight: .semibold, design: .serif).italic())
+            .accessibilityElement()
+            .accessibilityLabel("Verba volant, scripta manent")
+            VStack(spacing: 4) {
+                Text(slide.text).scaledFont(14).foregroundStyle(.secondary)
+                Text(tr("Verba catches yours before they go.")).scaledFont(14, weight: .semibold)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .onAppear { settled = true }
+    }
+
+    private var drifting: Bool { settled && !reduceMotion }
 }

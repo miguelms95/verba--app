@@ -9,6 +9,7 @@ struct RecordingsView: View {
     /// Two or more rows picked with ⌘ or ⇧ click; empty the rest of the time.
     @State private var marked: Set<Recording.ID> = []
     @State private var search = ""
+    @State private var tagFilter: String?
     /// Empty when no confirmation is showing.
     @State private var pendingDelete: [Recording] = []
     /// A title being typed, shown in the list before the files are renamed.
@@ -16,10 +17,12 @@ struct RecordingsView: View {
     @State private var keyMonitor: Any?
 
     private var filtered: [Recording] {
-        search.isEmpty ? model.store.recordings
-            : model.store.recordings.filter {
-                $0.text.localizedStandardContains(search) || $0.title.localizedStandardContains(search)
-            }
+        model.store.recordings.filter { recording in
+            (tagFilter.map { recording.tags.contains($0) } ?? true)
+                && (search.isEmpty || recording.text.localizedStandardContains(search)
+                    || recording.title.localizedStandardContains(search)
+                    || recording.tags.contains { $0.localizedStandardContains(search) })
+        }
     }
 
     private var days: [(day: Date, items: [Recording])] {
@@ -44,7 +47,11 @@ struct RecordingsView: View {
                 }
             }
             .onAppear(perform: watchDeleteKey)
-            .onChange(of: search) {
+            // The last recording with that tag was untagged or deleted.
+            .onChange(of: model.store.allTags) { _, tags in
+                if let tagFilter, !tags.contains(tagFilter) { self.tagFilter = nil }
+            }
+            .onChange(of: [search, tagFilter ?? ""]) {
                 // Never delete rows that the search has hidden.
                 marked.formIntersection(filtered.map(\.id))
                 if marked.count < 2 { marked = [] }
@@ -159,6 +166,20 @@ struct RecordingsView: View {
             // Tooltips hang below this bar, over the list.
             .zIndex(1)
             Divider()
+            if !model.store.allTags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.store.allTags, id: \.self) { tag in
+                            TagChip(tag: tag, selected: tag == tagFilter) {
+                                tagFilter = tag == tagFilter ? nil : tag
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                }
+                Divider()
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(days, id: \.day) { group in
@@ -217,6 +238,16 @@ struct RecordingsView: View {
         if !marked.isEmpty {
             ContentUnavailableView {
                 Label(tr("%d recordings selected", marked.count), systemImage: "checklist")
+            } description: {
+                VStack(spacing: 10) {
+                    // Tags on any of them; removing takes it off all.
+                    HStack(spacing: 6) {
+                        ForEach(Recording.cleaned(markedRecordings.flatMap(\.tags)), id: \.self) { tag in
+                            TagChip(tag: tag, removable: true) { model.removeTag(tag, from: marked) }
+                        }
+                    }
+                    TagField(suggestions: model.store.allTags) { model.addTag($0, to: marked) }
+                }
             } actions: {
                 Button(tr("Delete…"), role: .destructive) { askToDelete(markedRecordings) }
             }
@@ -295,6 +326,10 @@ private struct RecordingDetail: View {
                 .fixedSize()
                 .disabled(busy)
                 .tooltip(tr("Transcribe again"))
+                iconButton("captions.bubble", help: tr("Export subtitles (.srt)")) {
+                    model.exportSubtitles(recording)
+                }
+                .disabled(busy || sentences.isEmpty)
                 iconButton("trash", help: tr("Delete (⌫)"), action: onDelete)
                     .disabled(busy)
             }
@@ -311,6 +346,7 @@ private struct RecordingDetail: View {
                 .disabled(busy)
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
+            tagRow
             if busy {
                 ProgressView(tr("Transcribing…")).controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -380,6 +416,22 @@ private struct RecordingDetail: View {
             if titleFocused { model.rename(recording.id, title: title) }
             onTitle(nil)
         }
+    }
+
+    private var tagRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(recording.tags, id: \.self) { tag in
+                    TagChip(tag: tag, removable: true) { model.removeTag(tag, from: [recording.id]) }
+                }
+                TagField(suggestions: model.store.allTags.filter { !recording.tags.contains($0) }) {
+                    model.addTag($0, to: [recording.id])
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
+        }
+        .disabled(busy)
     }
 
     private var editor: some View {

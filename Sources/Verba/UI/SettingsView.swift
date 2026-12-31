@@ -57,6 +57,14 @@ struct SettingsView: View {
                 Text(tr("Names, brands and jargon, one per line (up to 32). They nudge the recognition; they aren't guaranteed."))
                     .foregroundStyle(.secondary)
             }
+            SwiftUI.Section(tr("Replacements")) {
+                TextEditor(text: $model.replacements)
+                    .scaledFont(13)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 70)
+                Text(tr("One per line: heard => written. Whole words, ignoring capitals. Applies from the next transcription."))
+                    .foregroundStyle(.secondary)
+            }
             SwiftUI.Section(tr("Storage")) {
                 LabeledContent {
                     Button(tr("Show in Finder")) { NSWorkspace.shared.open(model.store.directory) }
