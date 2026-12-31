@@ -256,14 +256,13 @@ private struct RecordingDetail: View {
     /// Typed here and not yet written to disk.
     @State private var unsaved = false
     @State private var autosave: Task<Void, Never>?
-    @State private var player: AVAudioPlayer?
-    /// A meeting's second track, played along with the first.
-    @State private var callPlayer: AVAudioPlayer?
-    @State private var playing = false
+    @State private var playback = Playback()
+    @State private var sentences: [Meeting.Turn] = []
+    @State private var spaceMonitor: Any?
+    @AppStorage("showsSentences") private var showsSentences = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
 
-    private let tick = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
     private var busy: Bool { model.transcribing.contains(recording.id) }
 
     var body: some View {
@@ -275,7 +274,14 @@ private struct RecordingDetail: View {
                     // Shrinks rather than cutting off when zoomed in.
                     .minimumScaleFactor(0.7)
                 Spacer()
-                iconButton(playing ? "pause" : "play", help: playing ? tr("Pause") : tr("Play audio"), action: togglePlay)
+                Picker("", selection: $showsSentences) {
+                    Text(tr("Text")).tag(false)
+                    Text(tr("Sentences")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .padding(.trailing, 6)
                 iconButton("doc.on.doc", help: tr("Copy text")) { Paster.copy(draft) }
                 Menu {
                     Button(tr("Auto-detect")) { transcribeAgain(.auto) }
@@ -307,12 +313,31 @@ private struct RecordingDetail: View {
                 ProgressView(tr("Transcribing…")).controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                editor
+                Group {
+                    if !showsSentences {
+                        editor
+                    } else if sentences.isEmpty {
+                        noSentences
+                    } else {
+                        SentenceList(playback: playback, sentences: sentences)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                Divider()
+                PlayerBar(playback: playback)
             }
         }
-        .onReceive(tick) { _ in
-            if playing, player?.isPlaying != true { playing = false }
+        // Again after transcribing: the audio is compressed and the timings are new.
+        .task(id: busy) {
+            guard !busy else { return playback.pause() }
+            sentences = model.store.sentences(recording)
+            await playback.load([model.store.audioURL(recording)] + [model.store.callAudioURL(recording)].compactMap { $0 })
         }
+        // Playing into a new recording would transcribe it again.
+        .onChange(of: model.phase) { _, phase in
+            if phase != .idle { playback.pause() }
+        }
+        .onAppear(perform: watchSpaceKey)
         .onAppear {
             title = recording.title
             draft = recording.text
@@ -346,8 +371,9 @@ private struct RecordingDetail: View {
         }
         .onDisappear {
             save()
-            player?.stop()
-            callPlayer?.stop()
+            playback.pause()
+            if let spaceMonitor { NSEvent.removeMonitor(spaceMonitor) }
+            spaceMonitor = nil
             // Only when edited here, so a change made in another app isn't undone.
             if titleFocused { model.rename(recording.id, title: title) }
             onTitle(nil)
@@ -398,21 +424,26 @@ private struct RecordingDetail: View {
         model.transcribe(recording.id, language: language)
     }
 
-    private func togglePlay() {
-        if playing {
-            player?.pause()
-            callPlayer?.pause()
-            playing = false
-            return
+    private var noSentences: some View {
+        ContentUnavailableView {
+            Label(tr("No sentence timings yet"), systemImage: "text.line.first.and.arrowtriangle.forward")
+        } description: {
+            Text(tr("Transcribe again to get them. It replaces the current text."))
+        } actions: {
+            Button(tr("Transcribe again")) { transcribeAgain(model.language) }
         }
-        let url = model.store.audioURL(recording)
-        if player?.url != url {
-            player = try? AVAudioPlayer(contentsOf: url)
-            callPlayer = model.store.callAudioURL(recording).flatMap { try? AVAudioPlayer(contentsOf: $0) }
+    }
+
+    /// Space plays and pauses, except while typing.
+    private func watchSpaceKey() {
+        guard spaceMonitor == nil else { return }
+        spaceMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [playback] event in
+            guard event.keyCode == 49, event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                  let window = event.window, window.attachedSheet == nil,
+                  !(window.firstResponder is NSText) else { return event }
+            playback.toggle()
+            return nil
         }
-        playing = player?.play() ?? false
-        callPlayer?.currentTime = player?.currentTime ?? 0
-        callPlayer?.play()
     }
 
     private func iconButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {

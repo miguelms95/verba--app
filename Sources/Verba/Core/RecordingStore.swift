@@ -122,6 +122,22 @@ final class RecordingStore {
         directory.appendingPathComponent(name + ".md")
     }
 
+    /// Timings live in a hidden file, so the folder stays one note and its audio.
+    private func sentencesURL(_ name: String) -> URL {
+        directory.appendingPathComponent(".\(name).sentences.json")
+    }
+
+    /// Empty for recordings transcribed before timings were saved.
+    func sentences(_ recording: Recording) -> [Meeting.Turn] {
+        guard let data = try? Data(contentsOf: sentencesURL(recording.name)) else { return [] }
+        return (try? JSONDecoder().decode([Meeting.Turn].self, from: data)) ?? []
+    }
+
+    func setSentences(_ sentences: [Meeting.Turn], for id: Recording.ID) {
+        guard let recording = recordings.first(where: { $0.id == id }) else { return }
+        try? JSONEncoder().encode(sentences).write(to: sentencesURL(recording.name), options: .atomic)
+    }
+
     /// Picks up edits made to the files by hand or by another app.
     func reload() {
         let names = (try? files.contentsOfDirectory(atPath: directory.path)) ?? []
@@ -192,6 +208,7 @@ final class RecordingStore {
                 recording.callAudioFile = newCall
             }
             try files.moveItem(at: markdownURL(old), to: markdownURL(recording.name))
+            try? files.moveItem(at: sentencesURL(old), to: sentencesURL(recording.name))
         }
         recordings[i] = recording
         try write(recording)
@@ -205,6 +222,7 @@ final class RecordingStore {
         if !recording.audioFile.isEmpty { try? files.removeItem(at: audioURL(recording)) }
         if let call = callAudioURL(recording) { try? files.removeItem(at: call) }
         try? files.removeItem(at: markdownURL(recording.name))
+        try? files.removeItem(at: sentencesURL(recording.name))
         recordings.removeAll { $0.id == recording.id }
     }
 
@@ -213,6 +231,7 @@ final class RecordingStore {
         if !recording.audioFile.isEmpty { try? files.trashItem(at: audioURL(recording), resultingItemURL: nil) }
         if let call = callAudioURL(recording) { try? files.trashItem(at: call, resultingItemURL: nil) }
         try? files.removeItem(at: markdownURL(recording.name))
+        try? files.removeItem(at: sentencesURL(recording.name))
         recordings.removeAll { $0.id == recording.id }
     }
 
@@ -236,6 +255,7 @@ final class RecordingStore {
             for var recording in list {
                 let audio = source.appendingPathComponent(recording.audioFile)
                 let original = source.appendingPathComponent(recording.name + ".md")
+                let timings = source.appendingPathComponent(".\(recording.name).sentences.json")
                 recording.name = freeName(for: recording.date, title: recording.title)
                 if !recording.audioFile.isEmpty && files.fileExists(atPath: audio.path) {
                     recording.audioFile = "\(recording.name).\(audio.pathExtension)"
@@ -250,6 +270,11 @@ final class RecordingStore {
                     try files.copyItem(at: call, to: target)
                     copied.append(target)
                     originals.append(call)
+                }
+                if files.fileExists(atPath: timings.path) {
+                    try files.copyItem(at: timings, to: sentencesURL(recording.name))
+                    copied.append(sentencesURL(recording.name))
+                    originals.append(timings)
                 }
                 try write(recording)
                 copied.append(markdownURL(recording.name))

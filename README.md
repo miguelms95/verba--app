@@ -21,6 +21,7 @@
 
 ## Features
 
+- **Player:** waveform, speed control and ±10 s skips. Switch to Sentences and click one to hear it.
 - **Help:** a short tour of the main features, shown on first launch.
 - **Three interface languages:** English, Spanish and French. It follows your system, or pick one in Settings. Speech is transcribed in Spanish and English.
 - **Dictate anywhere:** hold right ⌘, speak, release. The text is pasted where your cursor is.

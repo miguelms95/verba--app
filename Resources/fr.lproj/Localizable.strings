@@ -134,6 +134,15 @@
 "Your audio and text never leave your Mac. Verba transcribes Spanish and English." = "Votre audio et vos textes restent sur votre Mac. Verba transcrit l’espagnol et l’anglais.";
 "Go to Recordings" = "Voir les enregistrements";
 "Space" = "Espace";
+"Text" = "Texte";
+"Sentences" = "Phrases";
+"Back 10 seconds" = "Reculer de 10 secondes";
+"Forward 10 seconds" = "Avancer de 10 secondes";
+"Playback speed" = "Vitesse de lecture";
+"Playback position" = "Position de lecture";
+"As recognized: edits made in Text don't appear here." = "Tel que reconnu : les modifications faites dans Texte n’apparaissent pas ici.";
+"No sentence timings yet" = "Pas encore de repères par phrase";
+"Transcribe again to get them. It replaces the current text." = "Transcrivez à nouveau pour les obtenir. Le texte actuel sera remplacé.";
 "Supported formats" = "Formats pris en charge";
 "Audio" = "Audio";
 "Video (only the sound is used)" = "Vidéo (seul le son est utilisé)";

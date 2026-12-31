@@ -501,6 +501,7 @@ final class AppModel {
                 let result = try await transcriber.transcribe(language: language, vocabulary: terms, next: next)
                 var text = result.text
                 var callURL = callURL
+                var sentences = Meeting.turns(result.words, speaker: "")
                 if let silent = callURL {
                     let call = try await transcriber.transcribe(language: language, vocabulary: terms,
                                                                 next: try AudioFiles.reader(silent))
@@ -510,7 +511,8 @@ final class AppModel {
                         try store.update(id) { $0.callAudioFile = "" }
                         callURL = nil
                     } else {
-                        text = Meeting.transcript(me: result.words, others: call.words)
+                        sentences = Meeting.sentences(me: result.words, others: call.words)
+                        text = Meeting.transcript(sentences)
                     }
                 }
                 if discardIfEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -526,6 +528,7 @@ final class AppModel {
                     $0.text = text
                     $0.language = result.language
                 }
+                store.setSentences(sentences, for: id)
                 if let callURL, callURL.pathExtension == "caf" {
                     let compressed = try await Task.detached { try AudioFiles.compress(callURL) }.value
                     try store.update(id) { $0.callAudioFile = compressed.lastPathComponent }
