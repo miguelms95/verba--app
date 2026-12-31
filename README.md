@@ -78,10 +78,10 @@ build/Verba.app/Contents/MacOS/Verba --transcribe audio.wav [auto|es|en]
 
 ## Release
 
-Pushing a tag builds, signs, notarizes and publishes the `.dmg`:
+Before tagging, update "What's new" in `.github/release-notes.md`: it is the release description. Pushing a tag builds, signs, notarizes and publishes the `.dmg`:
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
 The workflow needs these repository secrets: `MACOS_CERT_P12` (the Developer ID Application certificate and key, exported as `.p12`, base64), `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific password).

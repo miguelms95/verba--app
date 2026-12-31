@@ -1,5 +1,19 @@
 **Talk, don't type. Offline.** Native macOS voice-to-text in Spanish and English, running entirely on your Mac.
 
+## What's new in 0.5.0
+
+### New features
+
+- **Player:** a waveform you can scrub, ±10 s skips, speeds from 1× to 2×, and Space to play or pause.
+- **Click a sentence to play it:** switch to Sentences in any new recording. Older recordings need "Transcribe again", which replaces their text.
+- **Help page:** a short tour of the features, shown on first launch.
+- **Languages:** the app is now in English, Spanish and French. Speech is still transcribed in Spanish and English.
+- **Supported formats:** a "?" lists the audio and video files you can import.
+
+### Changes
+
+- Help opens with ⌘0, so resetting the text zoom moves to ⌥⌘0.
+
 ## Features
 
 - **Player:** waveform, speed control and ±10 s skips. Switch to Sentences and click one to hear it.
